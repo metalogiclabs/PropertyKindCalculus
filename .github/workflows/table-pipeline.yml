@@ -1,4 +1,4 @@
-name: Qualify the table pipeline
+name: Verify the five-file table proof
 on:
   push:
     branches: [test/pkc-table-pipeline]
@@ -14,11 +14,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 4
+      - name: Isolate the exact proof commit
+        run: |
+          set -euo pipefail
+          cp experiments/table-pipeline/{public.py,Scope.lean} "$RUNNER_TEMP/"
+          git checkout --detach 4fae6568c8850e67ac213bec64c0701578e7d0dd
+          test "$(git rev-parse HEAD^)" = 50f46a3fbb1706da1619e876959a3c93fb8b5cf9
+          test ! -e experiments/table-pipeline
+          git diff --check HEAD^ HEAD
+          mkdir evidence
+          git diff --stat HEAD^ HEAD | tee evidence/diff.log
+          git diff HEAD^ HEAD >evidence/proof.patch
+          echo '030658a891953051ab525881998a592b8836efea3ca612758778ce70adcc289b  evidence/proof.patch' | sha256sum -c -
+          git rev-parse HEAD | tee evidence/head
       - name: Install the pinned Lean toolchain
         run: |
           set -euo pipefail
-          mkdir evidence
-          git rev-parse HEAD | tee evidence/head
           curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lean" --version
@@ -27,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           lean --run tools/Tools/DocPins.lean | tee evidence/doc-pins.log
-          python3 experiments/table-pipeline/public.py
+          python3 "$RUNNER_TEMP/public.py"
           cp lake-manifest.json evidence/
           pin=$(python3 -c 'import json;print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"]=="floatlib"))')
           git init -q .lake/packages/floatlib
@@ -53,24 +65,25 @@ jobs:
       - name: Exercise the real recording and pin the theorem dependencies
         run: |
           set -euo pipefail
-          lake env lean experiments/table-pipeline/Scope.lean 2>&1 | tee evidence/scope.log
+          lake env lean "$RUNNER_TEMP/Scope.lean" 2>&1 | tee evidence/scope.log
           if grep -E 'sorryAx|native_decide|uses .sorry' evidence/scope.log; then exit 1; fi
           grep -Fq 'Except.ok (7, 6, 6, 5, 10)' evidence/scope.log
-          lake env lean experiments/table-pipeline/Rounding.lean 2>&1 | tee evidence/rounding.log
-          lake env lean --run experiments/table-pipeline/Sweep.lean 2>&1 | tee evidence/sweep.log
-          lake env lean --run experiments/table-pipeline/Emit.lean
-          python3 experiments/table-pipeline/compare.py | tee evidence/results.json
-          python3 experiments/table-pipeline/mutation.py | tee evidence/mutation.log
-          cp -r generated evidence/
-          git diff --exit-code -- '*.lean' ':!lakefile.lean'
-      - name: Downstream tape consumers
+      - name: Build Torch and every tape example and Torch test
         run: |
           set -euo pipefail
-          lake build +PropertyKindCalculus.Tests.Torch.TapeSeal +PropertyKindCalculus.Tests.Torch.TapeShared +PropertyKindCalculus.Tests.Torch.TapeHom 2>&1 | tee evidence/consumers.log
+          targets=(Torch)
+          for f in examples/PropertyKindCalculus/Examples/Tape*.lean tests/PropertyKindCalculus/Tests/Torch/*.lean; do
+            mod=${f#*/}
+            mod=${mod%.lean}
+            targets+=("+${mod//\//.}")
+          done
+          printf '%s\n' "${targets[@]}" | tee evidence/targets
+          lake build "${targets[@]}" 2>&1 | tee evidence/consumers.log
           cmp lake-manifest.json evidence/lake-manifest.json
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pkc-table-pipeline
+          name: table-proof
           path: evidence
           retention-days: 14
