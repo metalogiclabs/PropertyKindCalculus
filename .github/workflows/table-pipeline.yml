@@ -1,0 +1,76 @@
+name: Qualify the table pipeline
+on:
+  push:
+    branches: [test/pkc-table-pipeline]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD | tee evidence/head
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+          df -h .
+      - name: Verify documentation and retain public pins
+        run: |
+          set -euo pipefail
+          lean --run tools/Tools/DocPins.lean | tee evidence/doc-pins.log
+          python3 experiments/table-pipeline/public.py
+          cp lake-manifest.json evidence/
+          pin=$(python3 -c 'import json;print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"]=="floatlib"))')
+          git init -q .lake/packages/floatlib
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+      - name: Fetch Mathlib cache
+        run: |
+          set -euo pipefail
+          lake exe cache get
+          df -h .
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .lake/packages/floatlib/.lake/build
+            .lake/packages/TorchLean/.lake/build
+          key: pkc-table-v1-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Compile the actual source-to-program chain
+        run: |
+          set -euo pipefail
+          lake build +PropertyKindCalculus.Examples.TapeCodegenLutEndToEnd +PropertyKindCalculus.Examples.TapeEndToEndChain 2>&1 | tee evidence/build.log
+          cmp lake-manifest.json evidence/lake-manifest.json
+      - name: Exercise the real recording and pin the theorem dependencies
+        run: |
+          set -euo pipefail
+          lake env lean experiments/table-pipeline/Scope.lean 2>&1 | tee evidence/scope.log
+          if grep -E 'sorryAx|native_decide|uses .sorry' evidence/scope.log; then exit 1; fi
+          grep -Fq 'Except.ok (7, 6, 6, 5, 10)' evidence/scope.log
+          lake env lean experiments/table-pipeline/Rounding.lean 2>&1 | tee evidence/rounding.log
+          lake env lean --run experiments/table-pipeline/Sweep.lean 2>&1 | tee evidence/sweep.log
+          lake env lean --run experiments/table-pipeline/Emit.lean
+          python3 experiments/table-pipeline/compare.py | tee evidence/results.json
+          python3 experiments/table-pipeline/mutation.py | tee evidence/mutation.log
+          cp -r generated evidence/
+          git diff --exit-code -- '*.lean' ':!lakefile.lean'
+      - name: Downstream tape consumers
+        run: |
+          set -euo pipefail
+          lake build +PropertyKindCalculus.Tests.Torch.TapeSeal +PropertyKindCalculus.Tests.Torch.TapeShared +PropertyKindCalculus.Tests.Torch.TapeHom 2>&1 | tee evidence/consumers.log
+          cmp lake-manifest.json evidence/lake-manifest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pkc-table-pipeline
+          path: evidence
+          retention-days: 14
