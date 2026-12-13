@@ -1,4 +1,4 @@
-name: Build the Verified Framework chapter at the proof commit
+name: Check PKC public validation suites and tape consumers
 on:
   push:
     branches: [test/pkc-table-pipeline]
@@ -57,35 +57,23 @@ jobs:
             .lake/packages/floatlib/.lake/build
             .lake/packages/TorchLean/.lake/build
           key: pkc-table-v1-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
-      - name: Resolve the pinned blueprint with the root checkouts
+      - name: Check both parity applications and the tape bridge
         run: |
           set -euo pipefail
-          python3 - <<'PYCODE'
-          import json
-          from pathlib import Path
-          for folder in (Path("."), Path("blueprint")):
-              m = folder / "lake-manifest.json"
-              d = json.loads(m.read_text())
-              if folder.name == "blueprint":
-                  prov, = (v for v in d["packages"] if v["name"] == "prov")
-                  if prov["rev"] != "28f147a683296053d96ce242c16b9c1c6d3b6ae8":
-                      raise SystemExit("unexpected prov pin")
-                  d["packages"].remove(prov)
-              m.write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n")
-          PYCODE
-          cp blueprint/lake-manifest.json evidence/blueprint.json
-          scripts/gen-package-overrides.sh --target blueprint --exclude PropertyKindCalculus
-          cp blueprint/.lake/package-overrides.json evidence/
+          lake build +PropertyKindCalculus.Apps.JuliaParity +PropertyKindCalculus.Apps.LutCudaTParity +PropertyKindCalculus.UncertaintyExamples.TapeMBridge 2>&1 | tee evidence/apps.log
           df -h .
-      - name: Elaborate the whole chapter with Verso
+      - name: Check all examples and the eight public validation suites
         run: |
           set -euo pipefail
-          (cd blueprint && lake build +PropertyKindCalculusBlueprint.Chapters.VerifiedFramework) 2>&1 | tee evidence/chapter.log
-          cmp blueprint/lake-manifest.json evidence/blueprint.json
-          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json' ':!blueprint/lake-manifest.json'
+          sed -n 's/^import \(PropertyKindCalculus\.Tests\..*\)$/+\1/p' tests/PropertyKindCalculus/Tests.lean | grep -vxF '+PropertyKindCalculus.Tests.Review' >evidence/targets
+          mapfile -t suites <evidence/targets
+          test "${#suites[@]}" -eq 8
+          lake build Examples "${suites[@]}" 2>&1 | tee evidence/suites.log
+          cmp lake-manifest.json evidence/lake-manifest.json
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: table-chapter
+          name: public-suites
           path: evidence
           retention-days: 14
