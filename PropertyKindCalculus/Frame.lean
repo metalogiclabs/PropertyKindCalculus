@@ -117,17 +117,10 @@ Not a property of the kind and not a property of the carrier: two quantities of 
 cannot differ here, but a mass and a position have the same carrier `Fin 3 → R` under
 different laws, and this is the only place the difference can be written.
 
-**`scalar` means "no basis index", not "does not depend on the basis".** The distinction
-matters and is the one readers get wrong. A mass carries no index and is genuinely the same
-number in every frame. A *coefficient* of a vector quantity also carries no index once it has
-been extracted — there is nothing left for a matrix to act on — and it is emphatically not
-frame-independent, because it was defined as the coefficient along a basis vector the change
-of frame replaced. `InFrame.component` therefore lands at `scalar` variance with **no**
-invariance theorem attached, and `FrameReal.component_not_invariant` exhibits the witness. -/
+A coefficient along one axis depends on that axis even after extraction. It keeps the
+frame and axis in `InFrame.Coefficient`, so scalar transport cannot change its frame. -/
 inductive Variance
-  /-- No basis index: nothing for the transition matrix to act on. A mass or an energy is
-  frame-independent for this reason; an extracted coefficient is *not*, and shares this tag
-  only because it too has no index left. -/
+  /-- No basis index. The scalar action leaves the value unchanged. -/
   | scalar
   /-- One basis index, transforming once: `v ↦ C v` (position, velocity, force). -/
   | vector
@@ -476,23 +469,19 @@ def normSq [Zero R] [Add R] [Mul R] [ScalarCarrier R] {k : KindOfProperty}
     (normSq h x).components = sumFin (fun i => x.components i * x.components i) := by
   rw [InFrame.normSq, InFrame.dot, InFrame.components]
 
-/-- **Reading a coefficient.** A component of a vector quantity is a quantity of the *same*
-kind (§18: the unit belongs to the whole vector), and it is **frame-relative** — which is the
-difference between this and `Quantity.get!`, whose result carries no frame because a table's
-rows are not a basis.
+/-- A coefficient along axis `i` of frame `f`, of the same kind as the vector (§18).
+To read a coefficient in another frame, change the vector before extracting it. -/
+structure Coefficient {φ : Type} (f : φ) {n : Nat} (i : Fin n) (k : KindOfProperty) (R : Type) where
+  /-- The value along this axis. -/
+  components : R
 
-The variance drops to `scalar` because there is no basis index left for the transition matrix
-to act on. That is *not* the same as being frame-independent: `x.component i` is the
-projection of `x` onto the `i`-th basis vector of `f`, so a change of frame changes it by
-definition. The frame index `f` is retained for exactly this reason, and no invariance theorem
-is attached — `FrameReal.component_not_invariant` supplies the witness that none could be. -/
-def component [Zero R] (x : InFrame f .vector k (Fin n → R)) (i : Fin n) :
-    InFrame f .scalar k R :=
-  ⟨⟨x.components i⟩⟩
+/-- Read the coefficient along axis `i` of the vector's frame. -/
+def component (x : InFrame f .vector k (Fin n → R)) (i : Fin n) : Coefficient f i k R :=
+  ⟨x.components i⟩
 
-@[simp] theorem component_components [Zero R] (x : InFrame f .vector k (Fin n → R))
+@[simp] theorem component_components (x : InFrame f .vector k (Fin n → R))
     (i : Fin n) : (x.component i).components = x.components i := by
-  rw [InFrame.component, InFrame.components]
+  rw [InFrame.component]
 
 end InFrame
 

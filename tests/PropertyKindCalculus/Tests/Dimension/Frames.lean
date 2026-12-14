@@ -144,6 +144,16 @@ Two readings of one quantity in two frames have different types, so their sum is
 answer but a non-expression. Likewise the variance index: the vector law does not apply to a
 scalar reading. -/
 
+-- Transport the contraction. For a coefficient, change frame before taking the component.
+example : (InFrame.toFrameScalar (g := rot) (InFrame.normSq vv vLab)).components =
+    (InFrame.normSq vv vRot).components :=
+  (normSq_toFrameVector kernel_isOrthonormal rot vv vLab).symm
+
+example : (vRot.component 0).components = -(7 / 5) := vRot_zero
+
+#check_failure (InFrame.toFrameScalar (g := rot) (vLab.component 0))
+#check_failure (show InFrame.Coefficient lab (1 : Fin 2) velK ℝ from vLab.component 0)
+
 #check_failure (InFrame.add (DifferenceKind.ofScale) vLab vRot)
 #check_failure (fun (m : InFrame lab .scalar velK ℝ) => InFrame.toFrameVector rot m)
 
