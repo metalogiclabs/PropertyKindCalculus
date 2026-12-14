@@ -579,17 +579,18 @@ noncomputable def readInReference (reader : Configuration → FrameKernel OrbitF
 
 /-- **Every interpretation accepts the export.** The reader applies its own change. -/
 theorem readInReference_exportRows (reader : Configuration → FrameKernel OrbitFrame 3 ℝ)
-    (c : Configuration) (t : Trajectory (perifocal c.elements)) :
+    (c : Configuration) (t : Trajectory (⟨.perifocal⟩ : (kernelOf c).Frame)) :
     readInReference reader c (exportRows c t) =
       some (t.map fun x => ((reader c).change ⟨.perifocal⟩ ⟨.reference⟩).mulVec x.components) := by
-  simp only [readInReference, exportRows, FrameRecord.read, FrameRecord.write,
-    FrameRecord.Agrees, and_self, ite_true, Option.map_some, List.map_map,
-    Function.comp_def, InFrame.toFrameVector_components, InFrame.components]
+  have h : (exportRows c t).Agrees c .perifocal .vector position := ⟨rfl, rfl, rfl, rfl⟩
+  rw [readInReference, FrameRecord.read, if_pos h, Option.map_some]
+  simp only [exportRows, FrameRecord.write, List.map_map]
+  rfl
 
 /-- **Agreement on this change suffices.** It is also necessary, by reading one row. -/
 theorem readInReference_eq_iff (reader : Configuration → FrameKernel OrbitFrame 3 ℝ)
     (c : Configuration) :
-    (∀ t : Trajectory (perifocal c.elements),
+    (∀ t : Trajectory (⟨.perifocal⟩ : (kernelOf c).Frame),
       readInReference reader c (exportRows c t) = readInReference kernelOf c (exportRows c t)) ↔
     ∀ v, ((reader c).change ⟨.perifocal⟩ ⟨.reference⟩).mulVec v =
       (toReference c.elements).mulVec v := by
@@ -609,15 +610,17 @@ noncomputable def clockwiseNode (c : Configuration) : Elements :=
 grounded and orthonormal. Both readers take the same quarter turn from the same record. -/
 theorem opposite_readings :
     let c := polarAtQuarterConfiguration
-    let r := exportRows c [inOrbitPlane c.elements 1 0]
+    let t : Trajectory (⟨.perifocal⟩ : (kernelOf c).Frame) := [inOrbitPlane c.elements 1 0]
+    let r := exportRows c t
     readInReference kernelOf c r = some [![0, 1, 0]] ∧
       readInReference (fun a => orbitKernel (clockwiseNode a)) c r = some [![0, -1, 0]] := by
-  dsimp only
-  rw [readInReference_exportRows, readInReference_exportRows]
+  intro c t r
   constructor
-  · change (some [(toReference polarAtQuarterConfiguration.elements).mulVec ![1, 0, 0]]) = _
+  · refine (readInReference_exportRows kernelOf c t).trans ?_
+    change some [(toReference polarAtQuarterConfiguration.elements).mulVec ![1, 0, 0]] = _
     rw [configurations_elements.2, toReference_polarAtQuarter]
-  · suffices (toReference (clockwiseNode polarAtQuarterConfiguration)).mulVec ![1, 0, 0]
+  · refine (readInReference_exportRows (fun a => orbitKernel (clockwiseNode a)) c t).trans ?_
+    suffices (toReference (clockwiseNode polarAtQuarterConfiguration)).mulVec ![1, 0, 0]
         = ![0, -1, 0] from congrArg (fun v => some [v]) this
     rw [toReference_eq]
     funext i
