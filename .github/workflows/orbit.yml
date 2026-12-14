@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           cp .github/public.py "$RUNNER_TEMP/"
-          git checkout --detach 3a8aa08211ca276cf77d842fad049c203bd4d2f7
+          git checkout --detach 1051483c23da622ad00c3b99e027002c38fac192
           test "$(git rev-parse HEAD^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
           test "$(git diff --name-only HEAD^ HEAD)" = examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
           git diff --check HEAD^ HEAD

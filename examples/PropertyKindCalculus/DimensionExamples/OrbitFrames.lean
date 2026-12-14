@@ -583,7 +583,7 @@ theorem readInReference_exportRows (reader : Configuration → FrameKernel Orbit
     readInReference reader c (exportRows c t) =
       some (t.map fun x => ((reader c).change ⟨.perifocal⟩ ⟨.reference⟩).mulVec x.components) := by
   have h : (exportRows c t).Agrees c .perifocal .vector position := ⟨rfl, rfl, rfl, rfl⟩
-  rw [readInReference, FrameRecord.read, if_pos h, Option.map_some]
+  rw [readInReference, FrameRecord.read, ite_eq_left h, Option.map_some]
   simp only [exportRows, FrameRecord.write, List.map_map]
   rfl
 
@@ -607,7 +607,7 @@ noncomputable def clockwiseNode (c : Configuration) : Elements :=
   { c.elements with node := ⟨t.cos, -t.sin, by rw [neg_mul_neg, t.unit]⟩ }
 
 /-- **One record, opposite positions.** Both kernels are instances of `orbitKernel`, hence
-grounded and orthonormal. Both readers take the same quarter turn from the same record. -/
+grounded and orthonormal. Only the sense of the node differs. -/
 theorem opposite_readings :
     let c := polarAtQuarterConfiguration
     let t : Trajectory (⟨.perifocal⟩ : (kernelOf c).Frame) := [inOrbitPlane c.elements 1 0]
