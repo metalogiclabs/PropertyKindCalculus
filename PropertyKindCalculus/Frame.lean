@@ -480,7 +480,8 @@ def component (x : InFrame f .vector k (Fin n → R)) (i : Fin n) : Coefficient 
   ⟨x.components i⟩
 
 @[simp] theorem component_components (x : InFrame f .vector k (Fin n → R))
-    (i : Fin n) : (x.component i).components = x.components i := rfl
+    (i : Fin n) : (x.component i).components = x.components i := by
+  rw [InFrame.component]
 
 end InFrame
 

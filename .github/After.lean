@@ -2,6 +2,7 @@ import PropertyKindCalculus.DimensionExamples.OrbitFrames
 open PropertyKindCalculus
 open PropertyKindCalculus.DimensionExamples.OrbitFrames
 
+namespace ProjectionChecks
 noncomputable section
 def point := inOrbitPlane polar 0 1
 #check_failure (InFrame.toFrameScalar (g := reference polar) (point.component 2))
@@ -30,3 +31,4 @@ example (c : Configuration) :
 #print axioms readInReference_exportRows
 #print axioms read_tagged_iff
 end
+end ProjectionChecks

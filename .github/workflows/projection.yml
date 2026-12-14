@@ -14,19 +14,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 8
+          fetch-depth: 20
       - name: Verify the exact proof and base
         run: |
           set -euo pipefail
           cp .github/{Before.lean,After.lean,public.py,frame_projection.py} "$RUNNER_TEMP/"
-          git checkout --detach d91a77ba6702817e2167ecc3b2b8417a1fb855d2
-          test "$(git rev-parse HEAD^)" = 1051483c23da622ad00c3b99e027002c38fac192
-          git diff --check HEAD^ HEAD
-          git diff --stat HEAD^ HEAD
+          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
+          test "$(git rev-parse HEAD^^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
+          git diff --check HEAD^^ HEAD
+          git diff --stat HEAD^^ HEAD
           git rev-parse HEAD HEAD^{tree}
-          git diff HEAD^ HEAD | sha256sum
+          git diff HEAD^^ HEAD | sha256sum
           python3 "$RUNNER_TEMP/frame_projection.py"
-          git checkout --detach HEAD^
+          git checkout --detach 1051483c23da622ad00c3b99e027002c38fac192
       - name: Install pinned toolchain and check documentation
         run: |
           set -euo pipefail
@@ -59,13 +59,22 @@ jobs:
           tail -5 "$RUNNER_TEMP/base.log"
           lake env lean "$RUNNER_TEMP/Before.lean" | tee "$RUNNER_TEMP/before.log"
           ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/before.log"
+      - name: Check the standalone law and the unchanged API on the base of PR 141
+        if: always() && steps.before.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a^
+          git rev-parse HEAD
+          lake build +PropertyKindCalculus.Requirements.DimensionAnnotations +PropertyKindCalculus.Tests.Dimension.Frames +PropertyKindCalculus.DimensionExamples.OrbitFrames 2>&1 | tee "$RUNNER_TEMP/law.log"
+          lake env lean "$RUNNER_TEMP/Before.lean"
+          ! grep -E 'warning: .*/(Frames?|FrameLaws|FrameReal|OrbitFrames|DimensionAnnotations)[.]lean' "$RUNNER_TEMP/law.log"
       - name: Build the repaired core, examples and frame probes
         if: always() && steps.before.outcome != 'skipped'
         id: after
         run: |
           set -euo pipefail
-          git checkout --detach d91a77ba6702817e2167ecc3b2b8417a1fb855d2
-          lake build PropertyKindCalculus DimensionExamples +PropertyKindCalculus.Tests.Dimension.Frames 2>&1 | tee "$RUNNER_TEMP/build.log"
+          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
+          lake build PropertyKindCalculus Examples DimensionExamples +PropertyKindCalculus.Tests.Core +PropertyKindCalculus.Tests.Dimension +PropertyKindCalculus.Requirements.DimensionAnnotations 2>&1 | tee "$RUNNER_TEMP/build.log"
           cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
           git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
           ! grep -E 'warning: .*/(Frames?|FrameLaws|FrameReal|OrbitFrames)\.lean' "$RUNNER_TEMP/build.log"
@@ -73,7 +82,11 @@ jobs:
         if: always() && steps.after.outcome == 'success'
         run: |
           set -euo pipefail
+          test "$(git diff --name-only HEAD^^ 1051483c23da622ad00c3b99e027002c38fac192)" = examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
+          git restore --source=1051483c23da622ad00c3b99e027002c38fac192 -- examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
+          lake build DimensionExamples
           lake env lean "$RUNNER_TEMP/After.lean" | tee "$RUNNER_TEMP/after.log"
+          git restore --source=HEAD -- examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
           ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/after.log"
       - name: Check oscillator and rigid body consumers
         if: always() && steps.after.outcome == 'success'

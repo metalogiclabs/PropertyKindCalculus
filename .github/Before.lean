@@ -40,6 +40,12 @@ noncomputable def scalarRecord (y : ℝ) : FrameRecord Configuration OrbitFrame 
   let x := inOrbitPlane c.elements 0 y
   FrameRecord.write kernelOf c (f := ⟨.reference⟩) [InFrame.toFrameScalar (x.component 2)]
 
+/-- Reading the scalar record under the same configuration succeeds for every y. -/
+theorem scalar_accepted (y : ℝ) :
+    (FrameRecord.read kernelOf polarConfiguration ⟨.reference⟩ .scalar position
+      (scalarRecord y)).isSome :=
+  (FrameRecord.read_isSome_iff _ _ _ _ _ _).2 ⟨rfl, rfl, rfl, rfl⟩
+
 theorem identical_records : scalarRecord 1 = scalarRecord (-1) := rfl
 
 /-- Even if the reader knows the source axis and convention, the records
@@ -57,6 +63,7 @@ theorem no_height_recovery :
 
 #print axioms scalar_transport_ne_reference_height
 #print axioms reference_height
+#print axioms scalar_accepted
 #print axioms identical_records
 #print axioms no_height_recovery
 
