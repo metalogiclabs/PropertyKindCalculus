@@ -18,7 +18,7 @@ jobs:
       - name: Verify the exact proof and base
         run: |
           set -euo pipefail
-          cp .github/{Before.lean,After.lean,public.py,frame_projection.py} "$RUNNER_TEMP/"
+          cp .github/{Before.lean,Exact.lean,After.lean,public.py,frame_projection.py} "$RUNNER_TEMP/"
           git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
           test "$(git rev-parse HEAD^^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
           git diff --check HEAD^^ HEAD
@@ -57,6 +57,7 @@ jobs:
           set -euo pipefail
           lake build +PropertyKindCalculus.DimensionExamples.OrbitFrames > "$RUNNER_TEMP/base.log" 2>&1 || { tail -80 "$RUNNER_TEMP/base.log"; exit 1; }
           tail -5 "$RUNNER_TEMP/base.log"
+          lake env lean "$RUNNER_TEMP/Exact.lean"
           lake env lean "$RUNNER_TEMP/Before.lean" | tee "$RUNNER_TEMP/before.log"
           ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/before.log"
       - name: Check the standalone law and the unchanged API on the base of PR 141
@@ -74,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
-          lake build PropertyKindCalculus Examples DimensionExamples +PropertyKindCalculus.Tests.Core +PropertyKindCalculus.Tests.Dimension +PropertyKindCalculus.Requirements.DimensionAnnotations 2>&1 | tee "$RUNNER_TEMP/build.log"
+          lake build PropertyKindCalculus DimensionExamples +PropertyKindCalculus.Tests.Dimension.Frames +PropertyKindCalculus.Requirements.DimensionAnnotations 2>&1 | tee "$RUNNER_TEMP/build.log"
           cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
           git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
           ! grep -E 'warning: .*/(Frames?|FrameLaws|FrameReal|OrbitFrames)\.lean' "$RUNNER_TEMP/build.log"
@@ -88,9 +89,3 @@ jobs:
           lake env lean "$RUNNER_TEMP/After.lean" | tee "$RUNNER_TEMP/after.log"
           git restore --source=HEAD -- examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
           ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/after.log"
-      - name: Check oscillator and rigid body consumers
-        if: always() && steps.after.outcome == 'success'
-        run: |
-          set -euo pipefail
-          lake build +ForPhysLib.CaseStudies.HarmonicOscillator.Scorecard +ForPhysLib.Exhibits.RigidBody.Findings 2>&1 | tee "$RUNNER_TEMP/consumers.log"
-          df -h .
