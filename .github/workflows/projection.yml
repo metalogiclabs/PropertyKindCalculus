@@ -24,7 +24,8 @@ jobs:
           git diff --check HEAD^^ HEAD
           git diff --stat HEAD^^ HEAD
           git rev-parse HEAD HEAD^{tree}
-          git diff HEAD^^ HEAD | sha256sum
+          git diff HEAD^^ HEAD > "$RUNNER_TEMP/pr.diff"
+          echo "ad31998d69652b09bd989a44a23a93e3bd3e6d9aa59dbdf91afbd4d6f542f758  $RUNNER_TEMP/pr.diff" | sha256sum -c -
           python3 "$RUNNER_TEMP/frame_projection.py"
           test "$(git rev-parse HEAD)" = 19edf77b3c39c043a5d93328f3613b38df4b9c70
       - name: Install pinned toolchain and check documentation
