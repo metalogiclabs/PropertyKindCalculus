@@ -1,0 +1,83 @@
+name: Check frame coefficients and coordinate recovery
+on:
+  push:
+    branches: [test/frame-projection]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 8
+      - name: Verify the exact proof and base
+        run: |
+          set -euo pipefail
+          cp .github/{Before.lean,After.lean,public.py,frame_projection.py} "$RUNNER_TEMP/"
+          git checkout --detach d91a77ba6702817e2167ecc3b2b8417a1fb855d2
+          test "$(git rev-parse HEAD^)" = 1051483c23da622ad00c3b99e027002c38fac192
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git rev-parse HEAD HEAD^{tree}
+          git diff HEAD^ HEAD | sha256sum
+          python3 "$RUNNER_TEMP/frame_projection.py"
+          git checkout --detach HEAD^
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Fetch pinned public dependencies
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/public.py"
+          cp lake-manifest.json "$RUNNER_TEMP/"
+          pin=$(python3 -c 'import json; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"]=="floatlib"))')
+          git init -q .lake/packages/floatlib
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          lake exe cache get > "$RUNNER_TEMP/cache.log" 2>&1 || { tail -50 "$RUNNER_TEMP/cache.log"; exit 1; }
+          tail -c 500 "$RUNNER_TEMP/cache.log"
+          df -h .
+      - name: Replay the original scalar projection and record collision on PR 141
+        id: before
+        run: |
+          set -euo pipefail
+          lake build +PropertyKindCalculus.DimensionExamples.OrbitFrames > "$RUNNER_TEMP/base.log" 2>&1 || { tail -80 "$RUNNER_TEMP/base.log"; exit 1; }
+          tail -5 "$RUNNER_TEMP/base.log"
+          lake env lean "$RUNNER_TEMP/Before.lean" | tee "$RUNNER_TEMP/before.log"
+          ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/before.log"
+      - name: Build the repaired core, examples and frame probes
+        if: always() && steps.before.outcome != 'skipped'
+        id: after
+        run: |
+          set -euo pipefail
+          git checkout --detach d91a77ba6702817e2167ecc3b2b8417a1fb855d2
+          lake build PropertyKindCalculus DimensionExamples +PropertyKindCalculus.Tests.Dimension.Frames 2>&1 | tee "$RUNNER_TEMP/build.log"
+          cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
+          ! grep -E 'warning: .*/(Frames?|FrameLaws|FrameReal|OrbitFrames)\.lean' "$RUNNER_TEMP/build.log"
+      - name: Check the repaired public interface, source axes, vector records and axioms
+        if: always() && steps.after.outcome == 'success'
+        run: |
+          set -euo pipefail
+          lake env lean "$RUNNER_TEMP/After.lean" | tee "$RUNNER_TEMP/after.log"
+          ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/after.log"
+      - name: Check oscillator and rigid body consumers
+        if: always() && steps.after.outcome == 'success'
+        run: |
+          set -euo pipefail
+          lake build +ForPhysLib.CaseStudies.HarmonicOscillator.Scorecard +ForPhysLib.Exhibits.RigidBody.Findings 2>&1 | tee "$RUNNER_TEMP/consumers.log"
+          df -h .
