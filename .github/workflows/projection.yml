@@ -19,7 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           cp .github/{Before.lean,Exact.lean,After.lean,public.py,frame_projection.py} "$RUNNER_TEMP/"
-          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
+          git checkout --detach 2a623033250f207366a71f659fe9b119908821af
           test "$(git rev-parse HEAD^^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
           git diff --check HEAD^^ HEAD
           git diff --stat HEAD^^ HEAD
@@ -64,7 +64,7 @@ jobs:
         if: always() && steps.before.outcome != 'skipped'
         run: |
           set -euo pipefail
-          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a^
+          git checkout --detach 2a623033250f207366a71f659fe9b119908821af^
           git rev-parse HEAD
           lake build +PropertyKindCalculus.Requirements.DimensionAnnotations +PropertyKindCalculus.Tests.Dimension.Frames +PropertyKindCalculus.DimensionExamples.OrbitFrames 2>&1 | tee "$RUNNER_TEMP/law.log"
           lake env lean "$RUNNER_TEMP/Before.lean"
@@ -74,7 +74,7 @@ jobs:
         id: after
         run: |
           set -euo pipefail
-          git checkout --detach 6742e308495bba66a7eb29e810002acc93e4b73a
+          git checkout --detach 2a623033250f207366a71f659fe9b119908821af
           lake build PropertyKindCalculus DimensionExamples +PropertyKindCalculus.Tests.Dimension.Frames +PropertyKindCalculus.Requirements.DimensionAnnotations 2>&1 | tee "$RUNNER_TEMP/build.log"
           cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
           git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
@@ -89,3 +89,17 @@ jobs:
           lake env lean "$RUNNER_TEMP/After.lean" | tee "$RUNNER_TEMP/after.log"
           git restore --source=HEAD -- examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
           ! grep -E 'sorryAx|ofReduceBool|warning:' "$RUNNER_TEMP/after.log"
+
+      - name: Check oscillator and rigid body consumers
+        run: |
+          set -euo pipefail
+          lake build +ForPhysLib.CaseStudies.HarmonicOscillator.Scorecard +ForPhysLib.Exhibits.RigidBody.Findings > "$RUNNER_TEMP/consumers.log" 2>&1 || { tail -80 "$RUNNER_TEMP/consumers.log"; exit 1; }
+          grep -E 'Scorecard|RigidBody.Findings|Attempt4Pkc|Build completed' "$RUNNER_TEMP/consumers.log" | tail -20
+          df -h .
+      - name: Build core and dimension validation suites
+        run: |
+          set -euo pipefail
+          lake build +PropertyKindCalculus.Examples +PropertyKindCalculus.Tests.Core +PropertyKindCalculus.Tests.Dimension > "$RUNNER_TEMP/suites.log" 2>&1 || { tail -80 "$RUNNER_TEMP/suites.log"; exit 1; }
+          tail -10 "$RUNNER_TEMP/suites.log"
+          cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'

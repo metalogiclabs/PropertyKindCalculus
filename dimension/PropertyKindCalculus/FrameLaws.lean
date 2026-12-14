@@ -232,7 +232,7 @@ theorem component_recovery_iff (c : FrameChange n R f g) (j : Fin n) (keep : Fin
         (fun _ : ↥keep => (0 : R)) := by
       funext k
       have hki : k.val ≠ i := fun e => hi (e ▸ k.property)
-      simp [Pi.single_apply, hki]
+      simp [hki]
     have eq := h (Pi.single i 1)
     rw [same] at eq
     have zero := h 0
@@ -241,7 +241,7 @@ theorem component_recovery_iff (c : FrameChange n R f g) (j : Fin n) (keep : Fin
   · intro h
     refine ⟨fun x => c.mulVec (fun i => if hi : i ∈ keep then x ⟨i, hi⟩ else 0) j, ?_⟩
     intro v
-    rw [mulVec_eq_sum, mulVec_eq_sum]
+    simp only [mulVec_eq_sum]
     refine Finset.sum_congr rfl fun i _ => ?_
     by_cases hi : i ∈ keep
     · simp [hi]
