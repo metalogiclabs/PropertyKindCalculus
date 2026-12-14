@@ -1,0 +1,74 @@
+name: Check the orbit frame example
+on:
+  push:
+    branches: [test/orbit-frame-interpretation]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - name: Verify the exact proof and base
+        run: |
+          set -euo pipefail
+          cp .github/public.py "$RUNNER_TEMP/"
+          git checkout --detach 1051483c23da622ad00c3b99e027002c38fac192
+          test "$(git rev-parse HEAD^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
+          test "$(git diff --name-only HEAD^ HEAD)" = examples/PropertyKindCalculus/DimensionExamples/OrbitFrames.lean
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git rev-parse HEAD HEAD^{tree}
+          git diff HEAD^ HEAD | sha256sum
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Fetch pinned public dependencies
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/public.py"
+          cp lake-manifest.json "$RUNNER_TEMP/"
+          pin=$(python3 -c 'import json; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"]=="floatlib"))')
+          git init -q .lake/packages/floatlib
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          lake exe cache get > "$RUNNER_TEMP/cache.log" 2>&1 || { tail -50 "$RUNNER_TEMP/cache.log"; exit 1; }
+          tail -c 500 "$RUNNER_TEMP/cache.log"
+          df -h .
+      - name: Build DimensionExamples
+        run: |
+          set -euo pipefail
+          lake build DimensionExamples 2>&1 | tee "$RUNNER_TEMP/build.log"
+          cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
+          ! grep -E 'warning: .*OrbitFrames.lean' "$RUNNER_TEMP/build.log"
+      - name: Check exported theorems and their axioms
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/Check.lean" <<'LEAN'
+          import PropertyKindCalculus.DimensionExamples.OrbitFrames
+          open PropertyKindCalculus.DimensionExamples.OrbitFrames
+          #print axioms readInReference_exportRows
+          #print axioms readInReference_eq_iff
+          #print axioms opposite_readings
+          #print axioms read_tagged_iff
+          #print axioms orbitKernel_grounded
+          #print axioms orbitKernel_isOrthonormal
+          LEAN
+          lake env lean "$RUNNER_TEMP/Check.lean" | tee "$RUNNER_TEMP/axioms.log"
+          ! grep -E 'sorryAx|native_decide|ofReduceBool' "$RUNNER_TEMP/axioms.log"
