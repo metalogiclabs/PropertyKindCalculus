@@ -1,0 +1,96 @@
+name: Check coordinate recovery and integration with 141
+on:
+  push:
+    branches: [test/component-recovery]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - name: Verify the exact proof and base
+        run: |
+          set -euo pipefail
+          cp .github/{public.py,frame_projection.py} "$RUNNER_TEMP/"
+          git checkout --detach 19edf77b3c39c043a5d93328f3613b38df4b9c70
+          test "$(git rev-parse HEAD^^)" = 054e8985081f050b58ec1e345c196970c5b7be7d
+          git diff --check HEAD^^ HEAD
+          git diff --stat HEAD^^ HEAD
+          git rev-parse HEAD HEAD^{tree}
+          git diff HEAD^^ HEAD | sha256sum
+          python3 "$RUNNER_TEMP/frame_projection.py"
+          test "$(git rev-parse HEAD)" = 19edf77b3c39c043a5d93328f3613b38df4b9c70
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Fetch pinned public dependencies
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/public.py"
+          cp lake-manifest.json "$RUNNER_TEMP/"
+          pin=$(python3 -c 'import json; print(next(p["rev"] for p in json.load(open("lake-manifest.json"))["packages"] if p["name"]=="floatlib"))')
+          git init -q .lake/packages/floatlib
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          lake exe cache get > "$RUNNER_TEMP/cache.log" 2>&1 || { tail -50 "$RUNNER_TEMP/cache.log"; exit 1; }
+          tail -c 500 "$RUNNER_TEMP/cache.log"
+          df -h .
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .lake/packages/floatlib/.lake/build
+            .lake/packages/TorchLean/.lake/build
+          key: pkc-table-v1-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Build the proposed change
+        run: |
+          set -euo pipefail
+          lake build DimensionExamples +PropertyKindCalculus.Tests.Dimension.Frames +PropertyKindCalculus.Requirements.DimensionAnnotations 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -50
+          cmp lake-manifest.json "$RUNNER_TEMP/lake-manifest.json"
+          git diff --exit-code HEAD -- . ':!lakefile.lean' ':!lake-manifest.json'
+          if grep -E '^warning: .*(OrbitFrames|FrameLaws|DimensionAnnotations|Dimension/Frames)[.]lean' "$RUNNER_TEMP/build.log"; then exit 1; fi
+      - name: Check axiom dependencies
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/Check.lean" <<'EOF'
+          import PropertyKindCalculus.DimensionExamples.OrbitFrames
+          open PropertyKindCalculus.DimensionExamples.OrbitFrames
+          #print axioms polar_height
+          #print axioms height_moves
+          #print axioms read_heightRecord
+          #print axioms no_height_recovery
+          #print axioms PropertyKindCalculus.FrameLaws.component_recovery_iff
+          EOF
+          lake env lean "$RUNNER_TEMP/Check.lean" | tee "$RUNNER_TEMP/axioms.log"
+          if grep -E 'sorryAx|native_decide|ofReduceBool' "$RUNNER_TEMP/axioms.log"; then exit 1; fi
+      - name: Build with the interpretation example from 141
+        run: |
+          set -euo pipefail
+          git fetch --depth=2 origin proof/orbit-frame-interpretation
+          test "$(git rev-parse FETCH_HEAD)" = 1051483c23da622ad00c3b99e027002c38fac192
+          git diff HEAD^^ FETCH_HEAD | git apply
+          git diff --stat
+          lake build DimensionExamples 2>&1 | tail -50
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-build
+          path: |
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/axioms.log
+          retention-days: 14
