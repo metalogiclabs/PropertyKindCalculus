@@ -587,7 +587,7 @@ theorem no_height_recovery :
   rintro ⟨recover, h⟩
   simp only [polar_height] at h
   have same : heightRecord 1 = heightRecord (-1) := by
-    simp only [heightRecord, FrameRecord.write, List.map_cons, List.map_nil]
+    simp only [heightRecord, FrameRecord.write]
     rfl
   have bad := congrArg recover same
   rw [h, h] at bad
