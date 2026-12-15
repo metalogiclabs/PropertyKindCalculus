@@ -1,4 +1,4 @@
-name: Check NAIF packages A and C
+name: Verify NAIF A and C on 1cec40b2
 on:
   push:
     branches: [test/naif-1cec40b2]
@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Pin the source and its main parent
         run: |
           set -euo pipefail
