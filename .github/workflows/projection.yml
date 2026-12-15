@@ -45,6 +45,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/verification/PropertyKindCalculus"
           cp "$RUNNER_TEMP/"{Core,Native}.lean "$RUNNER_TEMP/verification/"
           cp PropertyKindCalculus/{Scale,Foundations,Kind,Quantity,QuantityClassification,QuantityVector,Frame}.lean "$RUNNER_TEMP/verification/PropertyKindCalculus/"
+          cp lean-toolchain "$RUNNER_TEMP/verification/"
           cd "$RUNNER_TEMP/verification"
           export LEAN_PATH=$PWD
           for name in Scale Foundations Kind Quantity QuantityClassification QuantityVector Frame; do
