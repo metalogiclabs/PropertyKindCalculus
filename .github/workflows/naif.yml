@@ -1,0 +1,118 @@
+name: Verify R20 and build the design blueprint
+on:
+  push:
+    branches: [test/blueprint-d23db195]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Pin the source and its main parent
+        run: |
+          set -euo pipefail
+          cp .github/{Probe.lean,Audit.lean,probe.py,coverage.py} "$RUNNER_TEMP/"
+          git checkout --detach d23db1953deafbd652d0365d370f1e4c353627e6
+          test "$(git rev-parse HEAD^^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git rev-parse HEAD^{tree})" = c32f8134d747c739ffb615a2f40bb0fb7d8c067b
+          git diff --check HEAD^^ HEAD
+          git diff --stat HEAD^^ HEAD
+          git rev-parse HEAD HEAD^^ HEAD^{tree}
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Build core, dimension, tests and requirement matrix
+        run: |
+          set -euo pipefail
+          lake exe cache get Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Finprod Mathlib.Algebra.BigOperators.Group.Finset.Basic Mathlib.Algebra.BigOperators.Ring.Finset Mathlib.Algebra.Field.Rat Mathlib.Algebra.Field.TransferInstance Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Ring.InjSurj Mathlib.Algebra.Order.Ring.Rat Mathlib.Algebra.Order.Round Mathlib.Analysis.InnerProductSpace.LinearPMap Mathlib.Analysis.Real.Sqrt Mathlib.Analysis.SpecialFunctions.Log.Basic Mathlib.Analysis.SpecialFunctions.Pow.NNReal Mathlib.Analysis.SpecialFunctions.Pow.Real Mathlib.Analysis.SpecialFunctions.Sqrt Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse Mathlib.Basic.Real.Basic Mathlib.Data.Fintype.Card Mathlib.Order.Interval.Set.Basic Mathlib.Tactic.FieldSimp Mathlib.Tactic.FinCases Mathlib.Tactic.Linarith Mathlib.Tactic.LinearCombination Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
+          lake build PropertyKindCalculus Dimension DimensionExamples +PropertyKindCalculus.Tests.Dimension +PropertyKindCalculus.Requirements.DimensionAnnotations
+      - name: Compare registered declarations to NAIF and audit axioms
+        run: |
+          set -euo pipefail
+          lake env lean "$RUNNER_TEMP/Audit.lean" | tee "$RUNNER_TEMP/audit.log"
+          python3 "$RUNNER_TEMP/coverage.py" < "$RUNNER_TEMP/audit.log"
+      - name: Compare exact Lean outputs with CSPICE
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/oracle"
+          "$RUNNER_TEMP/oracle/bin/pip" install --only-binary=:all: spiceypy==8.4.0
+          lake env lean --run "$RUNNER_TEMP/Probe.lean" | "$RUNNER_TEMP/oracle/bin/python" "$RUNNER_TEMP/probe.py"
+          git diff --exit-code
+  blueprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 115
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Pin the source and its main parent
+        run: |
+          set -euo pipefail
+          cp .github/{Probe.lean,Audit.lean,probe.py,coverage.py} "$RUNNER_TEMP/"
+          git checkout --detach d23db1953deafbd652d0365d370f1e4c353627e6
+          test "$(git rev-parse HEAD^^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git rev-parse HEAD^{tree})" = c32f8134d747c739ffb615a2f40bb0fb7d8c067b
+          git diff --check HEAD^^ HEAD
+          git diff --stat HEAD^^ HEAD
+          git rev-parse HEAD HEAD^^ HEAD^{tree}
+      - name: Check available storage
+        run: df -h .
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Populate the pinned dependency cache
+        run: |
+          set -euo pipefail
+          lake exe cache get Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Finprod Mathlib.Algebra.BigOperators.Group.Finset.Basic Mathlib.Algebra.BigOperators.Group.Finset.Defs Mathlib.Algebra.BigOperators.Group.List.Basic Mathlib.Algebra.BigOperators.Ring.Finset Mathlib.Algebra.BigOperators.Ring.List Mathlib.Algebra.BigOperators.Ring.Nat Mathlib.Algebra.Field.Rat Mathlib.Algebra.Field.TransferInstance Mathlib.Algebra.Group.Nat.Defs Mathlib.Algebra.GroupWithZero.Nat Mathlib.Algebra.Lie.Classical Mathlib.Algebra.Lie.OfAssociative Mathlib.Algebra.Module.Defs Mathlib.Algebra.Order.Algebra Mathlib.Algebra.Order.Antidiag.FinsuppEquiv Mathlib.Algebra.Order.Archimedean.Real.Basic Mathlib.Algebra.Order.Archimedean.Real.Hom Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Field.Rat Mathlib.Algebra.Order.Floor.Div Mathlib.Algebra.Order.Floor.Ring Mathlib.Algebra.Order.Floor.Semifield Mathlib.Algebra.Order.Group.MinMax Mathlib.Algebra.Order.Group.Nat Mathlib.Algebra.Order.Ring.Abs Mathlib.Algebra.Order.Ring.InjSurj Mathlib.Algebra.Order.Ring.Rat Mathlib.Algebra.Order.Round Mathlib.Algebra.Order.Sub.Basic Mathlib.Algebra.Ring.Int.Parity Mathlib.Algebra.Star.Basic Mathlib.Analysis.Analytic.IsolatedZeros Mathlib.Analysis.Calculus.ContDiff.Bounds Mathlib.Analysis.Calculus.ContDiff.FiniteDimension Mathlib.Analysis.Calculus.ContDiff.Operations Mathlib.Analysis.Calculus.ContDiff.Polynomial Mathlib.Analysis.Calculus.ContDiff.WithLp Mathlib.Analysis.Calculus.Deriv.Abs Mathlib.Analysis.Calculus.Deriv.Basic Mathlib.Analysis.Calculus.Deriv.Inv Mathlib.Analysis.Calculus.Deriv.Inverse Mathlib.Analysis.Calculus.Deriv.MeanValue Mathlib.Analysis.Calculus.Deriv.Mul Mathlib.Analysis.Calculus.Deriv.Polynomial Mathlib.Analysis.Calculus.Deriv.Shift Mathlib.Analysis.Calculus.FDeriv.Analytic Mathlib.Analysis.Calculus.FDeriv.Basic Mathlib.Analysis.Calculus.FDeriv.Comp Mathlib.Analysis.Calculus.FDeriv.Equiv Mathlib.Analysis.Calculus.FDeriv.Linear Mathlib.Analysis.Calculus.FDeriv.Prod Mathlib.Analysis.Calculus.FDeriv.Star Mathlib.Analysis.Calculus.FDeriv.Symmetric Mathlib.Analysis.Calculus.Gradient.Basic Mathlib.Analysis.Calculus.InverseFunctionTheorem.ContDiff Mathlib.Analysis.Calculus.IteratedDeriv.Defs Mathlib.Analysis.Calculus.LineDeriv.Basic Mathlib.Analysis.Calculus.LogDeriv Mathlib.Analysis.Calculus.MeanValue Mathlib.Analysis.Calculus.ParametricIntervalIntegral Mathlib.Analysis.Calculus.SmoothSeries Mathlib.Analysis.Calculus.Taylor Mathlib.Analysis.Complex.Basic Mathlib.Analysis.Complex.CauchyIntegral Mathlib.Analysis.Complex.ExponentialBounds Mathlib.Analysis.Complex.RealDeriv Mathlib.Analysis.Complex.Trigonometric Mathlib.Analysis.Convex.SpecificFunctions.Basic Mathlib.Analysis.Distribution.Distribution Mathlib.Analysis.Distribution.SchwartzSpace.Basic Mathlib.Analysis.Distribution.SchwartzSpace.Deriv Mathlib.Analysis.Distribution.TemperateGrowth Mathlib.Analysis.Distribution.TemperedDistribution Mathlib.Analysis.InnerProductSpace.Adjoint Mathlib.Analysis.InnerProductSpace.Calculus Mathlib.Analysis.InnerProductSpace.Defs Mathlib.Analysis.InnerProductSpace.Dual Mathlib.Analysis.InnerProductSpace.GramMatrix Mathlib.Analysis.InnerProductSpace.LinearPMap Mathlib.Analysis.InnerProductSpace.PiL2 Mathlib.Analysis.InnerProductSpace.ProdL2 Mathlib.Analysis.InnerProductSpace.TensorProduct Mathlib.Analysis.Matrix.Normed Mathlib.Analysis.Matrix.PosDef Mathlib.Analysis.MellinTransform Mathlib.Analysis.Normed.Operator.Prod Mathlib.Analysis.PSeries Mathlib.Analysis.RCLike.Basic Mathlib.Analysis.Real.Pi.Bounds Mathlib.Analysis.Real.Sqrt Mathlib.Analysis.SpecialFunctions.Arcosh Mathlib.Analysis.SpecialFunctions.Arsinh Mathlib.Analysis.SpecialFunctions.Artanh Mathlib.Analysis.SpecialFunctions.Bessel Mathlib.Analysis.SpecialFunctions.Complex.Arctan Mathlib.Analysis.SpecialFunctions.Complex.Arg Mathlib.Analysis.SpecialFunctions.ExpDeriv Mathlib.Analysis.SpecialFunctions.Gamma.Basic Mathlib.Analysis.SpecialFunctions.Gamma.Beta Mathlib.Analysis.SpecialFunctions.Gamma.Deriv Mathlib.Analysis.SpecialFunctions.Gamma.Digamma Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral Mathlib.Analysis.SpecialFunctions.Integrability.Basic Mathlib.Analysis.SpecialFunctions.Integrals.Basic Mathlib.Analysis.SpecialFunctions.Log.Base Mathlib.Analysis.SpecialFunctions.Log.Basic Mathlib.Analysis.SpecialFunctions.Log.Deriv Mathlib.Analysis.SpecialFunctions.Pow.Complex Mathlib.Analysis.SpecialFunctions.Pow.Deriv Mathlib.Analysis.SpecialFunctions.Pow.NNReal Mathlib.Analysis.SpecialFunctions.Pow.NthRootLemmas Mathlib.Analysis.SpecialFunctions.Pow.Real Mathlib.Analysis.SpecialFunctions.Sigmoid Mathlib.Analysis.SpecialFunctions.Sqrt Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan Mathlib.Analysis.SpecialFunctions.Trigonometric.ArctanDeriv Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse Mathlib.Analysis.SpecialFunctions.Trigonometric.InverseDeriv Mathlib.Analysis.SpecialFunctions.Trigonometric.Series Mathlib.Analysis.SpecialFunctions.Trigonometric.Sinc Mathlib.Analysis.SpecificLimits.Normed Mathlib.Basic.Complex.Basic Mathlib.Basic.Complex.BigOperators Mathlib.Basic.Finite.Sigma Mathlib.Basic.Finite.Sum Mathlib.Basic.Real.Basic Mathlib.Basic.Real.Sign Mathlib.Combinatorics.Digraph.Basic Mathlib.Combinatorics.Quiver.Path Mathlib.Data.Bool.Basic Mathlib.Data.EReal.Basic Mathlib.Data.Fin.VecNotation Mathlib.Data.Finset.Attr Mathlib.Data.Finset.Image Mathlib.Data.Finset.Insert Mathlib.Data.Finset.SDiff Mathlib.Data.Finset.Sort Mathlib.Data.Fintype.Basic Mathlib.Data.Fintype.BigOperators Mathlib.Data.Fintype.Card Mathlib.Data.Fintype.Order Mathlib.Data.Fintype.Prod Mathlib.Data.Fintype.Sort Mathlib.Data.Int.Cast.Lemmas Mathlib.Data.Int.DivMod Mathlib.Data.Int.Log Mathlib.Data.Int.NatAbs Mathlib.Data.List.Basic Mathlib.Data.List.Fold Mathlib.Data.List.NodupEquivFin Mathlib.Data.List.OfFn Mathlib.Data.Matrix.Mul Mathlib.Data.Multiset.Fintype Mathlib.Data.Nat.Basic Mathlib.Data.Nat.Bitwise Mathlib.Data.Nat.Digits.Defs Mathlib.Data.Nat.Digits.Lemmas Mathlib.Data.Nat.Factorial.Basic Mathlib.Data.Nat.Factorial.BigOperators Mathlib.Data.Nat.Factorial.DoubleFactorial Mathlib.Data.Nat.Find Mathlib.Data.Nat.Log Mathlib.Data.Nat.ModEq Mathlib.Data.Nat.NthRoot.Defs Mathlib.Data.Nat.Prime.Int Mathlib.Data.Nat.Size Mathlib.Data.Ordering.Basic Mathlib.Data.Prod.TProd Mathlib.Data.Rat.Cast.Lemmas Mathlib.Data.Rat.Cast.Order Mathlib.Data.Rat.Defs Mathlib.Data.Rat.Floor Mathlib.Data.Rat.Lemmas Mathlib.Data.Set.Basic Mathlib.Data.Set.Card Mathlib.Data.Set.CoeSort Mathlib.Data.Set.Finite.Basic Mathlib.Data.Set.Finite.List Mathlib.Geometry.Manifold.Algebra.Monoid Mathlib.Geometry.Manifold.Algebra.SmoothFunctions Mathlib.Geometry.Manifold.ChartedSpace Mathlib.Geometry.Manifold.ContMDiff.Atlas Mathlib.Geometry.Manifold.ContMDiff.NormedSpace Mathlib.Geometry.Manifold.ContMDiffMFDeriv Mathlib.Geometry.Manifold.Instances.Real Mathlib.Geometry.Manifold.IsManifold.Basic Mathlib.Geometry.Manifold.IsManifold.InteriorBoundary Mathlib.Geometry.Manifold.MFDeriv.Basic Mathlib.Geometry.Manifold.MFDeriv.NormedSpace Mathlib.Geometry.Manifold.MFDeriv.Tangent Mathlib.Geometry.Manifold.VectorBundle.Hom Mathlib.Geometry.Manifold.VectorBundle.Riemannian Mathlib.GroupTheory.Perm.Fin Mathlib.Init Mathlib.LinearAlgebra.Basis.Defs Mathlib.LinearAlgebra.CrossProduct Mathlib.LinearAlgebra.LinearPMap Mathlib.LinearAlgebra.Matrix.Determinant.Basic Mathlib.LinearAlgebra.Matrix.Permutation Mathlib.LinearAlgebra.Matrix.SesquilinearForm Mathlib.LinearAlgebra.PiTensorProduct.Basic Mathlib.LinearAlgebra.SesquilinearForm.Star Mathlib.LinearAlgebra.TensorProduct.Matrix Mathlib.LinearAlgebra.Trace Mathlib.Logic.Equiv.Fin.Basic Mathlib.Logic.Equiv.Prod Mathlib.Logic.Function.Basic Mathlib.Logic.Function.Const Mathlib.Logic.Function.Iterate Mathlib.Logic.Relation Mathlib.MeasureTheory.Constructions.HaarToSphere Mathlib.MeasureTheory.Function.L2Space Mathlib.MeasureTheory.Integral.Bochner.Basic Mathlib.MeasureTheory.Integral.Bochner.ContinuousLinearMap Mathlib.MeasureTheory.Integral.Bochner.Set Mathlib.MeasureTheory.Integral.CurveIntegral.Poincare Mathlib.MeasureTheory.Integral.IntegralEqImproper Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus Mathlib.MeasureTheory.Measure.CharacteristicFunction.Basic Mathlib.MeasureTheory.Measure.Haar.InnerProductSpace Mathlib.MeasureTheory.Measure.Haar.OfBasis Mathlib.MeasureTheory.Measure.Haar.Unique Mathlib.MeasureTheory.Measure.Lebesgue.Basic Mathlib.MeasureTheory.Measure.Lebesgue.VolumeOfBalls Mathlib.MeasureTheory.Measure.Prod Mathlib.MeasureTheory.Order.Group.Lattice Mathlib.MeasureTheory.SpecificCodomains.WithLp Mathlib.NumberTheory.Niven Mathlib.NumberTheory.Real.Irrational Mathlib.NumberTheory.Transcendental.Lindemann.AnalyticalPart Mathlib.NumberTheory.Zsqrtd.GaussianInt Mathlib.Order.Basic Mathlib.Order.Compare Mathlib.Order.Extension.Linear Mathlib.Order.FixedPoints Mathlib.Order.Interval.Finset.Fin Mathlib.Order.Interval.Set.Basic Mathlib.Order.Interval.Set.ProjIcc Mathlib.Order.Monotone.Basic Mathlib.Order.Prod.Lex.Basic Mathlib.Order.SetNotation Mathlib.Probability.Distributions.Beta Mathlib.Probability.Distributions.Uniform Mathlib.Probability.Moments.Variance Mathlib.RepresentationTheory.Basic Mathlib.RepresentationTheory.Intertwining Mathlib.RepresentationTheory.Rep.Basic Mathlib.RingTheory.Localization.Integral Mathlib.SetTheory.Cardinal.Finite Mathlib.SetTheory.Ordinal.FixedPointApproximants Mathlib.Tactic.Abel Mathlib.Tactic.Attr.Register Mathlib.Tactic.Bound Mathlib.Tactic.Bound.Init Mathlib.Tactic.Cases Mathlib.Tactic.Common Mathlib.Tactic.Ext Mathlib.Tactic.FieldSimp Mathlib.Tactic.FinCases Mathlib.Tactic.IntervalCases Mathlib.Tactic.Linarith Mathlib.Tactic.Linarith.Frontend Mathlib.Tactic.LinearCombination Mathlib.Tactic.NoncommRing Mathlib.Tactic.NormNum Mathlib.Tactic.NormNum.Abs Mathlib.Tactic.NormNum.DivMod Mathlib.Tactic.NormNum.Inv Mathlib.Tactic.NormNum.OfScientific Mathlib.Tactic.NormNum.Pow Mathlib.Tactic.Order Mathlib.Tactic.Positivity Mathlib.Tactic.Positivity.Finset Mathlib.Tactic.Ring Mathlib.Tactic.Ring.RingNF Mathlib.Tactic.SetLike Mathlib.Tactic.TFAE Mathlib.Tactic.Zify Mathlib.Topology.Algebra.Group.ClosedSubgroup Mathlib.Topology.Algebra.Group.Units Mathlib.Topology.Algebra.Module.Equiv.Basic Mathlib.Topology.Algebra.Module.FiniteDimension Mathlib.Topology.Algebra.Module.ModuleTopology Mathlib.Topology.Algebra.Module.Spaces.ContinuousLinearMap Mathlib.Topology.Algebra.Order.Field Mathlib.Topology.Algebra.Order.Floor Mathlib.Topology.Algebra.Polynomial Mathlib.Topology.Algebra.Ring.Real Mathlib.Topology.Connected.PathConnected Mathlib.Topology.ContinuousMap.CompactlySupported Mathlib.Topology.Instances.Matrix Mathlib.Topology.Instances.Real.Lemmas Mathlib.Topology.Order.IntermediateValue Mathlib.Topology.Order.MonotoneConvergence
+          df -h .
+          scripts/gen-package-overrides.sh --target blueprint --exclude PropertyKindCalculus
+      - name: Elaborate the complete blueprint including the traceability table
+        working-directory: blueprint
+        run: |
+          set -euo pipefail
+          lake build +PropertyKindCalculusBlueprint.Blueprint
+          df -h .
+      - name: Build and render both HTML outputs
+        working-directory: blueprint
+        run: |
+          set -euo pipefail
+          lake build
+          scripts/make-figures.sh --check
+          lake exe blueprint-gen --output _out/blueprint --with-html-single
+          lean --run ../tools/Tools/FileLinks.lean _out/blueprint/html-multi
+          test -s _out/blueprint/html-single/index.html
+          test -s _out/blueprint/html-multi/index.html
+          grep -q 'rotation-has-two-quaternions' _out/blueprint/html-single/index.html
+      - name: Check the repository reachability gate
+        run: |
+          set -euo pipefail
+          bash scripts/build-all-libs-examples.sh
+          git show HEAD^^:tools/unused-audit.baseline > "$RUNNER_TEMP/unused-audit.base"
+          lake exe unused-audit --gate --quiet --base-baseline "$RUNNER_TEMP/unused-audit.base"
+          git diff --exit-code
