@@ -2,7 +2,7 @@
 # After supplement.sh on the frozen trials. Clean output for each run.
 set -euo pipefail
 cd "$(dirname "$0")"
-export LEAN_PATH="$PWD:$PWD/out"
+export LEAN_PATH="$PWD/..:$PWD:$PWD/out"
 python3 views.py ../../requirements/naif out "$@"
 python3 project.py
 python3 verify_views.py

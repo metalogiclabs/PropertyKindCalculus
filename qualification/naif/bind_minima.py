@@ -10,7 +10,7 @@ expr = ', '.join(e for _,e,_ in rows)
 combined = (1<<1440)-1
 for _,_,n in rows: combined &= int(n)
 src="""import Packed
-import Selective
+import naif.Selective
 noncomputable section
 open Packed Stage
 namespace Verified

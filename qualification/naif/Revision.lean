@@ -1,4 +1,4 @@
-import Selective
+import naif.Selective
 namespace Stage
 
 /- A certificate can be transported across a revision if the formula on file is

@@ -50,7 +50,7 @@ def flip(delta):
     db=dict(baseDB)
     for k,row in delta.items():db[k]=db[k]^{tuple(row)}
     return db
-src="""import Selective
+src="""import naif.Selective
 namespace Stage
 def weight (s : List Nat) := s.foldl (fun n i => n + 2^i) 0
 def accepts (good : List Nat) (s : List Nat) := good.contains (weight s)

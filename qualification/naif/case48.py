@@ -73,7 +73,7 @@ def qlean(t):
     how={'each':'allQ','some':'existsQ','exactly one':'singleQ','exactly 2':'twoQ','exactly 3':'threeQ','at most one':'loneQ'}[op]
     guard='(fun p q => p → q)' if op=='each' else 'And'
     return f'(.bind {how} (fun {v(x)} => .pair {guard} (.atom "type:{stem(x)}" [{v(x)}]) {qlean(body)}))'
-src="""import Selective
+src="""import naif.Selective
 namespace Stage
 set_option linter.unusedSimpArgs false
 def allQ (p : Nat → Prop) := ∀ i, p i

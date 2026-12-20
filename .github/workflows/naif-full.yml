@@ -2,7 +2,7 @@ name: NAIF 48 | all PKC fork gates
 'on':
   push:
     branches:
-    - verify/naif48-all-gates
+    - verify/naif48-root-audit
 permissions:
   contents: read
 env:
@@ -467,7 +467,11 @@ jobs:
       run: |
         set -euo pipefail
         lean --version
-        lake build +PropertyKindCalculus.FrameQuaternion
+        lake build NaifQualification +PropertyKindCalculus.FrameQuaternion
+        for module in Selective Revision; do
+          test -s ".lake/build/lib/lean/naif/$module.olean"
+          test -s ".lake/build/lib/lean/naif/$module.ilean"
+        done
         export LEAN_PATH="$PWD/.lake/build/lib/lean"
         export PATH="$(lean --print-prefix)/bin:$PATH"
         bash qualification/naif/replay.sh | tee qualification/naif/out.log
@@ -479,6 +483,7 @@ jobs:
         cd qualification/naif
         bash supplement.sh | tee -a out.log
         bash diagnose.sh | tee -a out.log
+        bash certify.sh --structural-only | tee -a out.log
     - uses: actions/upload-artifact@v4
       with:
         name: naif-48
