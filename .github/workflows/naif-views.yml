@@ -1,0 +1,47 @@
+name: Check 96 minimal repairs against six NAIF review views
+on:
+  push:
+    branches: [verify/naif48-checked-views]
+permissions:
+  contents: read
+jobs:
+  revision:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      REVISION_SEED: 91bbe31ca815e0c9539b46f2c5f7de7fd87e909c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain and YAML reader
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Reconstruct all frozen rollback results
+        run: |
+          set -euo pipefail
+          lean --version
+          export LEAN_PATH="$PWD/qualification/naif"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          bash qualification/naif/supplement.sh | tee qualification/naif/check.log
+
+          bash qualification/naif/certify.sh --structural-only | tee -a qualification/naif/check.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: naif-views
+          path: |
+            qualification/naif/check.log
+            qualification/naif/out/Bound.lean
+            qualification/naif/out/Views.lean
+            qualification/naif/out/joint/roots.txt
+            qualification/naif/out/joint/proof.ndjson
+            qualification/naif/out/links.csv
+            qualification/naif/out/views/
