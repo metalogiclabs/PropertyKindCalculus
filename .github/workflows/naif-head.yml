@@ -1,0 +1,69 @@
+name: NAIF PR head and pinned replay
+on:
+  push:
+    branches: [verify/naif-reuse-head]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: 82ddf9b0ab7b7078a3ae38bb61a90cf0f03f5120
+      REVISION_SEED: 91bbe31ca815e0c9539b46f2c5f7de7fd87e909c
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: f24dfa4aba910b264f572ad8d7c078935dea5570
+        persist-credentials: false
+    - name: Install pinned toolchain and YAML reader
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+        curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+        echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+        "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+    - name: Build the submission on its own and check the pinned inputs
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = f24dfa4aba910b264f572ad8d7c078935dea5570
+        bash -n qualification/naif/review.sh
+        lake build NaifQualification
+        git fetch --no-tags https://github.com/nasa-jpl/PropertyKindCalculus.git refs/pull/147/head refs/pull/148/head
+        bash qualification/naif/review.sh --structural-only
+    - name: Reproduce all five exports from the README
+      run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          echo "$work"
+          git archive d23db1953deafbd652d0365d370f1e4c353627e6 | tar -x -C "$work"
+          git archive 6f9bc85be4130178e18733e08465c77399d4440c requirements/naif/face | tar -x -C "$work"
+          git archive HEAD qualification/naif | tar -x -C "$work"
+          cd "$work"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          export AUDIT_SEED=82ddf9b0ab7b7078a3ae38bb61a90cf0f03f5120
+          export REVISION_SEED=91bbe31ca815e0c9539b46f2c5f7de7fd87e909c
+          export LEAN_PATH="$PWD/.lake/build/lib/lean"
+          lake build +PropertyKindCalculus.FrameQuaternion
+          (
+            cd qualification/naif
+            bash replay.sh
+            bash supplement.sh
+            bash diagnose.sh
+            bash certify.sh --structural-only
+          )
+          unset LEAN_PATH
+          lake exe cache get Mathlib.Analysis.Real.Sqrt Mathlib.Tactic.FinCases Mathlib.Tactic.LinearCombination Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith
+          lake build +PropertyKindCalculus.QuaternionReal
+          lake env lean -o qualification/naif/out/RealCase.olean qualification/naif/out/RealCase.lean
+          export LEAN_PATH="$PWD/qualification/naif/out:$(lake env printenv LEAN_PATH)"
+          cd qualification/naif/out
+          mkdir real
+          cd real
+          echo Stage.rule29 > roots.txt
+          leanexport RealCase -- Stage.rule29 > proof.ndjson
+          python3 ../../check_export.py roots.txt
