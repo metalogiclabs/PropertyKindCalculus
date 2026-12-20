@@ -1,0 +1,533 @@
+name: NAIF 48 | all PKC fork gates
+'on':
+  push:
+    branches:
+    - verify/naif48-all-gates
+permissions:
+  contents: read
+env:
+  LEAN_NUM_THREADS: '3'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        clean: false
+    - name: Clean the checkout, keeping the Lean build directories
+      env:
+        CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+      run: scripts/ci-lean-cache.sh
+    - name: Install Elan (Lean toolchain manager)
+      env:
+        ELAN_VERSION: v4.2.4
+      run: |
+        # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+        # so a replaced release asset fails here instead of being executed. elan publishes
+        # no checksum files, so these were computed from the release assets at pin time.
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+          aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+          *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+        esac
+        ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+        ELAN_TMP="$(mktemp -d)"
+        echo "Elan installer: $ELAN_URL"
+        curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+        echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+        tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+        "$ELAN_TMP/elan-init" -y --default-toolchain none
+        rm -rf "$ELAN_TMP"
+        echo "$HOME/.elan/bin" >> $GITHUB_PATH
+    - name: Install Lean toolchain
+      run: "# Root and blueprint/ pin the same toolchain, so installing the root one\n# is sufficient for both Lake packages. tools/Tools/DocPins.lean gates\n\
+        # that equality, and every version claim written in prose, against\n# lean-toolchain \u2014 so no literal version is spelled here.\n# No `|| true`:\
+        \ a failed install must fail here, not later inside `lake build`.\n# An already-installed toolchain is not a failure \u2014 elan exits 0 for it.\n\
+        if [ -f lean-toolchain ]; then\n  TOOLCHAIN=\"$(cat lean-toolchain)\"\n  echo \"Lean toolchain: $TOOLCHAIN\"\n  elan toolchain install \"$TOOLCHAIN\"\
+        \nfi\nelan show\n"
+    - name: Check version and blueprint-status claims
+      run: lean --run tools/Tools/DocPins.lean
+    - name: Check out the commit under review, with its history
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+        fetch-depth: 0
+        path: .review-head
+    - name: Check the review ledgers and who signed them
+      env:
+        REVIEW_RANGE: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || github.event_name == 'push' && format('{0}..HEAD',
+          github.event.before) || '' }}
+      run: |
+        scripts/review-ci.sh .review-head "$REVIEW_RANGE"
+        rm -rf .review-head
+    - name: Check HCP blueprint excerpts and the ladder in SBVR
+      run: scripts/hcp-check-sbvr.sh
+      if: ${{ !cancelled() }}
+    - name: Foundation vocabulary is the pinned copy
+      run: scripts/foundation-vocabulary.sh
+      if: ${{ !cancelled() }}
+    - name: The ladder's assurance case holds, with its provenance
+      run: scripts/hcp-assurance.sh
+      env:
+        OPEN_MBEE_READ_TOKEN: ''
+      if: ${{ !cancelled() }}
+  libraries:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        clean: false
+    - name: Clean the checkout, keeping the Lean build directories
+      env:
+        CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+      run: scripts/ci-lean-cache.sh
+    - name: Install Elan (Lean toolchain manager)
+      env:
+        ELAN_VERSION: v4.2.4
+      run: |
+        # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+        # so a replaced release asset fails here instead of being executed. elan publishes
+        # no checksum files, so these were computed from the release assets at pin time.
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+          aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+          *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+        esac
+        ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+        ELAN_TMP="$(mktemp -d)"
+        echo "Elan installer: $ELAN_URL"
+        curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+        echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+        tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+        "$ELAN_TMP/elan-init" -y --default-toolchain none
+        rm -rf "$ELAN_TMP"
+        echo "$HOME/.elan/bin" >> $GITHUB_PATH
+    - name: Install Lean toolchain
+      run: "# Root and blueprint/ pin the same toolchain, so installing the root one\n# is sufficient for both Lake packages. tools/Tools/DocPins.lean gates\n\
+        # that equality, and every version claim written in prose, against\n# lean-toolchain \u2014 so no literal version is spelled here.\n# No `|| true`:\
+        \ a failed install must fail here, not later inside `lake build`.\n# An already-installed toolchain is not a failure \u2014 elan exits 0 for it.\n\
+        if [ -f lean-toolchain ]; then\n  TOOLCHAIN=\"$(cat lean-toolchain)\"\n  echo \"Lean toolchain: $TOOLCHAIN\"\n  elan toolchain install \"$TOOLCHAIN\"\
+        \nfi\nelan show\n"
+    - name: Report hosted runner resources
+      run: df -h .; free -h
+    - name: Build every declared target
+      run: "# `scripts/build-all-libs-examples.sh` derives its target list from the\n# `lean_lib \xABName\xBB` / `lean_exe \xABname\xBB` declarations in\
+        \ lakefile.lean, so a newly\n# added library is swept into CI without editing this workflow. Calling the script\n# rather than naming targets here\
+        \ is the whole point: the scope of \"the whole package\n# still compiles\" is defined in exactly one place, and CI and any local check agree by\n\
+        # construction.\n#\n# Any target list written out here is a second copy of lakefile.lean, and a second\n# copy drifts. Three libraries are reachable\
+        \ by no other route in this job \u2014\n# `ForPhysLib` (83 modules, 556 theorems), `UncertaintyExamples` (which carries the\n# Stage-4 `WaterCloudModel`\
+        \ science capstone) and `DimensionExamples`; the others\n# would also arrive transitively, since the blueprint's chapters import `Iso80000`,\n#\
+        \ `CrossRefs`, `Requirements`, `DocGenMath` and `Index`, and `build-api-docs.sh`\n# builds `IndexPage`. A library CI never compiles is validated\
+        \ by nobody \u2014 the\n# argument that puts the `Tests` suite under regression is the same one.\n#\n# What the sweep now covers: the sixteen verifiable\
+        \ requirements (seven of them\n# discharged in the PhysLib/Mathlib-backed layers \u2014 R1/R5/R7/R13/R17-\u211D in\n# `Dimension`, R14/R15/R18 in\
+        \ `Uncertainty`/`UncertaintyRigor`), the `Tests` suite\n# that pins each requirement theorem's axiom profile and drives a concrete\n# inhabitation\
+        \ witness through it, the ISO/IEC 80000 catalogues, the ForPhysLib\n# campaign, and every worked example.\n#\n# These layers need Mathlib oleans:\
+        \ fetch them from the Mathlib cache rather than\n# recompiling Mathlib from source. (PhysLib and TorchLean are compiled from their\n# pinned sources.)\n\
+        lake exe cache get\nbash scripts/build-all-libs-examples.sh\n"
+    - name: Check the SBVR kind catalogue is the harvest
+      run: SBVR_KINDS_CHECK=1 lake env lean scripts/emit-sbvr-kinds.lean
+      if: ${{ !cancelled() }}
+    - name: Build the review library and its probes
+      run: |
+        scripts/gen-package-overrides.sh --target review --exclude PropertyKindCalculus
+        lake -d review build
+      if: ${{ !cancelled() }}
+    - name: Report the peer-review status
+      run: scripts/review.sh pkc-review status --items >> "$GITHUB_STEP_SUMMARY"
+    - name: Reuse the root package's dependency checkouts in blueprint/
+      run: scripts/gen-package-overrides.sh --target blueprint --exclude PropertyKindCalculus
+      if: ${{ !cancelled() }}
+    - name: Build and render the design blueprint
+      run: "cd blueprint\n# `lake build` (not `lake update`) so the pinned, committed\n# blueprint/lake-manifest.json governs the Verso revisions \u2014\
+        \ transitive\n# deps tracked on `main` cannot drift and break a reproducible render.\n# Missing packages are still fetched at their pinned revs\
+        \ on a fresh runner\n# \u2014 now only the verso stack, the rest being redirected by the step above.\nlake build\n# Render into a CLEAN output dir.\
+        \ `blueprint-gen` never prunes superseded,\n# content-hashed `searchIndex_N.<hash>.js` search shards, so on a persistent\n# self-hosted runner a\
+        \ reused `_out/blueprint` accumulates several stale shard\n# sets that stage-docs.sh would then copy into the published site. Wiping it\n# first\
+        \ guarantees a single, current shard set.\nrm -rf _out/blueprint\n# The committed figures must be what their generator writes (the same\n# `make-figures.sh\
+        \ --check` the local render, ci-pages.sh, runs first);\n# `lake exe blueprint-figures` builds at the repository root, whose\n# dependencies the\
+        \ root `lake build` above materialized.\nscripts/make-figures.sh --check\n# `--with-html-single` also emits a self-contained one-page build\n# (html-single/)\
+        \ alongside the multi-page site (html-multi/).\nlake exe blueprint-gen --output _out/blueprint --with-html-single\n# Spell out index.html in multi-page\
+        \ directory links so the site is\n# also navigable over file:// (a no-op when served over HTTP). A Lean\n# program on the core toolchain (tools/Tools/FileLinks.lean).\n\
+        lean --run ../tools/Tools/FileLinks.lean _out/blueprint/html-multi\n"
+      if: ${{ !cancelled() }}
+      id: render
+    - name: No new declaration that nothing reaches
+      env:
+        BASE_REF: main
+      run: |
+        set -euo pipefail
+        base=()
+        if [ -n "$BASE_REF" ]; then
+          base_sha=$(git cat-file -p HEAD | sed -n '/^parent /{s///p;q}')
+          git fetch --no-tags --depth=1 origin "$base_sha"
+          if git cat-file -e FETCH_HEAD:tools/unused-audit.baseline; then
+            git show FETCH_HEAD:tools/unused-audit.baseline > "$RUNNER_TEMP/unused-audit.base"
+            base=(--base-baseline "$RUNNER_TEMP/unused-audit.base")
+          else
+            echo "the target branch has no baseline yet: this change introduces it"
+          fi
+        fi
+        lake exe unused-audit --gate --quiet "${base[@]}"
+      if: ${{ !cancelled() && steps.render.outcome == 'success' }}
+    - name: Set up Python tooling via pixi
+      env:
+        PIXI_VERSION: v0.83.0
+        CLEAN_PIXI_CACHE: ${{ inputs.clean_pixi_cache }}
+      run: |
+        # The blueprint's one Python step (the WeasyPrint PDF render) runs on a
+        # pinned Python + WeasyPrint managed by pixi
+        # (blueprint/pyproject.toml + pixi.lock), so the host's system python3 is
+        # irrelevant. Install pixi if the runner lacks it, put it on PATH for the
+        # later steps, and materialize the locked environment up front.
+        if ! command -v pixi >/dev/null 2>&1 && [ ! -x "$HOME/.pixi/bin/pixi" ]; then
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            x86_64)  PIXI_SHA256=064f371e692aaa3400ac581c89da2843c91437f20c2d9155395a5d0037f33551 ;;
+            aarch64) PIXI_SHA256=d08403d8f048626ec93ba7b7c56e3b747a5f3a95c4e6e0c815ceb264f5f0b9ce ;;
+            *) echo "no pinned pixi checksum for arch $ARCH" >&2; exit 1 ;;
+          esac
+          PIXI_URL="https://github.com/prefix-dev/pixi/releases/download/${PIXI_VERSION}/pixi-${ARCH}-unknown-linux-musl.tar.gz"
+          PIXI_TMP="$(mktemp -d)"
+          echo "pixi: $PIXI_URL"
+          curl -sSfL "$PIXI_URL" -o "$PIXI_TMP/pixi.tar.gz"
+          echo "$PIXI_SHA256  $PIXI_TMP/pixi.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.pixi/bin"
+          tar xzf "$PIXI_TMP/pixi.tar.gz" -C "$HOME/.pixi/bin"
+          rm -rf "$PIXI_TMP"
+        fi
+        echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.pixi/bin:$PATH"
+        # One package cache per runner, beside the checkout so it survives the checkout's cleaning:
+        # runners of one account otherwise share ~/.cache/rattler. README.md says how to empty it.
+        export PIXI_CACHE_DIR="$RUNNER_WORKSPACE/.pixi-cache"
+        if [ "$CLEAN_PIXI_CACHE" = true ]; then rm -rf "$PIXI_CACHE_DIR"; fi
+        echo "PIXI_CACHE_DIR=$PIXI_CACHE_DIR" >> "$GITHUB_ENV"
+        pixi --version
+        # pixi asks the desktop keyring (D-Bus secret service) for credentials before its first
+        # download; on this runner that call never returns. No session bus for the job's pixi.
+        echo "session bus before: ${DBUS_SESSION_BUS_ADDRESS:-unset}, XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-unset}"
+        export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/no-keyring-in-ci
+        echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+        # Bounded and verbose: an install that stalls fails here with its last action logged.
+        timeout 15m pixi install -vv --manifest-path blueprint/pyproject.toml
+      if: ${{ !cancelled() }}
+    - name: Render blueprint PDF
+      run: |
+        cd blueprint
+        # render-pdf.sh runs WeasyPrint through the pinned pixi env (Python +
+        # WeasyPrint), the same way the local render (ci-pages.sh) does, and copies
+        # the PDF into html-single/ and html-multi/ so stage-docs.sh publishes it
+        # under docs/. The render is required (the PDF is a published artifact), so
+        # it fails the job loudly rather than silently shipping HTML only.
+        bash scripts/render-pdf.sh
+      if: ${{ !cancelled() && steps.render.outcome == 'success' }}
+    - name: Stage blueprint HTML and PDF under docs/
+      run: bash blueprint/scripts/stage-docs.sh
+      if: ${{ !cancelled() && steps.render.outcome == 'success' }}
+    - name: Upload blueprint as artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: propertykindcalculus-blueprint
+        path: docs/
+        retention-days: 30
+      if: ${{ !cancelled() && steps.render.outcome == 'success' }}
+  examples:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        clean: false
+    - name: Clean the checkout, keeping the Lean build directories
+      env:
+        CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+      run: scripts/ci-lean-cache.sh
+    - name: Install Elan (Lean toolchain manager)
+      env:
+        ELAN_VERSION: v4.2.4
+      run: |
+        # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+        # so a replaced release asset fails here instead of being executed. elan publishes
+        # no checksum files, so these were computed from the release assets at pin time.
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+          aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+          *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+        esac
+        ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+        ELAN_TMP="$(mktemp -d)"
+        echo "Elan installer: $ELAN_URL"
+        curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+        echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+        tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+        "$ELAN_TMP/elan-init" -y --default-toolchain none
+        rm -rf "$ELAN_TMP"
+        echo "$HOME/.elan/bin" >> $GITHUB_PATH
+    - name: Install Lean toolchain
+      run: "# Root and blueprint/ pin the same toolchain, so installing the root one\n# is sufficient for both Lake packages. tools/Tools/DocPins.lean gates\n\
+        # that equality, and every version claim written in prose, against\n# lean-toolchain \u2014 so no literal version is spelled here.\n# No `|| true`:\
+        \ a failed install must fail here, not later inside `lake build`.\n# An already-installed toolchain is not a failure \u2014 elan exits 0 for it.\n\
+        if [ -f lean-toolchain ]; then\n  TOOLCHAIN=\"$(cat lean-toolchain)\"\n  echo \"Lean toolchain: $TOOLCHAIN\"\n  elan toolchain install \"$TOOLCHAIN\"\
+        \nfi\nelan show\n"
+    - name: Build core library and examples
+      run: "# The core spine is Mathlib-free, so this is the fastest signal that the\n# spine is sound \u2014 run first so a core break fails the job before\
+        \ the\n# heavier Mathlib-backed build below.\nlake build\nlake build Examples\n"
+      if: ${{ !cancelled() }}
+    - name: The print pass renders the fixture site as committed
+      run: |
+        # the binary, not `lake exe`: Lake's own stderr must not reach the comparison
+        lake build blueprint-print
+        .lake/build/bin/blueprint-print tools/fixtures/blueprint-print/site /tmp/print-fixture.html 2>/tmp/print-fixture.stderr
+        cmp /tmp/print-fixture.html tools/fixtures/blueprint-print/expected.html
+        cmp /tmp/print-fixture.stderr tools/fixtures/blueprint-print/expected.stderr
+      if: ${{ !cancelled() }}
+    - name: Build and stage doc-gen4 API documentation
+      run: bash scripts/build-api-docs.sh
+      if: ${{ !cancelled() }}
+  rendering:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        clean: false
+    - name: Clean the checkout, keeping the Lean build directories
+      env:
+        CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+      run: scripts/ci-lean-cache.sh
+    - name: Install Elan (Lean toolchain manager)
+      env:
+        ELAN_VERSION: v4.2.4
+      run: |
+        # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+        # so a replaced release asset fails here instead of being executed. elan publishes
+        # no checksum files, so these were computed from the release assets at pin time.
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+          aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+          *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+        esac
+        ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+        ELAN_TMP="$(mktemp -d)"
+        echo "Elan installer: $ELAN_URL"
+        curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+        echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+        tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+        "$ELAN_TMP/elan-init" -y --default-toolchain none
+        rm -rf "$ELAN_TMP"
+        echo "$HOME/.elan/bin" >> $GITHUB_PATH
+    - name: Install Lean toolchain
+      run: "# Root and blueprint/ pin the same toolchain, so installing the root one\n# is sufficient for both Lake packages. tools/Tools/DocPins.lean gates\n\
+        # that equality, and every version claim written in prose, against\n# lean-toolchain \u2014 so no literal version is spelled here.\n# No `|| true`:\
+        \ a failed install must fail here, not later inside `lake build`.\n# An already-installed toolchain is not a failure \u2014 elan exits 0 for it.\n\
+        if [ -f lean-toolchain ]; then\n  TOOLCHAIN=\"$(cat lean-toolchain)\"\n  echo \"Lean toolchain: $TOOLCHAIN\"\n  elan toolchain install \"$TOOLCHAIN\"\
+        \nfi\nelan show\n"
+    - name: Build the linked-equations package
+      working-directory: linked-equations
+      run: lake build
+      if: ${{ !cancelled() }}
+    - name: Set up Node.js for linked-equations render tests
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Install pinned jsdom for linked-equations render tests
+      run: |
+        npm install --prefix "$RUNNER_TEMP/linked-equations-render-test" \
+          --no-save --package-lock=false jsdom@26.1.0
+        echo "NODE_PATH=$RUNNER_TEMP/linked-equations-render-test/node_modules" >> "$GITHUB_ENV"
+    - name: Test linked-equations rendered links
+      working-directory: linked-equations
+      run: lake exe linked-equations-render-test
+  parity:
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        clean: false
+    - name: Clean the checkout, keeping the Lean build directories
+      env:
+        CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+      run: scripts/ci-lean-cache.sh
+    - name: Install Elan (Lean toolchain manager)
+      env:
+        ELAN_VERSION: v4.2.4
+      run: |
+        # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+        # so a replaced release asset fails here instead of being executed. elan publishes
+        # no checksum files, so these were computed from the release assets at pin time.
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+          aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+          *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+        esac
+        ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+        ELAN_TMP="$(mktemp -d)"
+        echo "Elan installer: $ELAN_URL"
+        curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+        echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+        tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+        "$ELAN_TMP/elan-init" -y --default-toolchain none
+        rm -rf "$ELAN_TMP"
+        echo "$HOME/.elan/bin" >> $GITHUB_PATH
+    - name: Install Lean toolchain
+      run: "# Root and blueprint/ pin the same toolchain, so installing the root one\n# is sufficient for both Lake packages. tools/Tools/DocPins.lean gates\n\
+        # that equality, and every version claim written in prose, against\n# lean-toolchain \u2014 so no literal version is spelled here.\n# No `|| true`:\
+        \ a failed install must fail here, not later inside `lake build`.\n# An already-installed toolchain is not a failure \u2014 elan exits 0 for it.\n\
+        if [ -f lean-toolchain ]; then\n  TOOLCHAIN=\"$(cat lean-toolchain)\"\n  echo \"Lean toolchain: $TOOLCHAIN\"\n  elan toolchain install \"$TOOLCHAIN\"\
+        \nfi\nelan show\n"
+    - name: Install Julia (pinned release, checksum verified)
+      run: |
+        # Same discipline as the elan step: a pinned release tarball whose sha256 is fixed here,
+        # so a replaced asset fails instead of running. Only the x86_64 Linux build is pinned.
+        JULIA_VERSION="1.10.12"
+        JULIA_SHA256="b0c50dfe349d76ffc8580d24e0c0be623988a6d91ed57ad8b73c0137fd27bc0d"
+        ARCH="$(uname -m)"
+        [ "$ARCH" = "x86_64" ] || { echo "no pinned julia checksum for arch $ARCH" >&2; exit 1; }
+        JULIA_DIR="$HOME/.julia-${JULIA_VERSION}"
+        if [ ! -x "$JULIA_DIR/bin/julia" ]; then
+          TMP="$(mktemp -d)"
+          curl -sSfL "https://julialang-s3.julialang.org/bin/linux/x64/${JULIA_VERSION%.*}/julia-${JULIA_VERSION}-linux-x86_64.tar.gz" \
+            -o "$TMP/julia.tar.gz"
+          echo "$JULIA_SHA256  $TMP/julia.tar.gz" | sha256sum -c -
+          mkdir -p "$JULIA_DIR"
+          tar xzf "$TMP/julia.tar.gz" -C "$JULIA_DIR" --strip-components=1
+          rm -rf "$TMP"
+        fi
+        echo "$JULIA_DIR/bin" >> "$GITHUB_PATH"
+        # Named explicitly for the later steps: `julia_parity` prefers `$JULIA` over PATH, so a
+        # runner that sets it must not steer the gate off the pinned install.
+        echo "JULIA_PARITY_BIN=$JULIA_DIR/bin/julia" >> "$GITHUB_ENV"
+        "$JULIA_DIR/bin/julia" --version
+      if: ${{ !cancelled() }}
+    - name: Instantiate the parity twin's Julia project (committed manifest)
+      run: |
+        # `apps/julia-parity-env` commits Project.toml + Manifest.toml (KernelAbstractions 0.10.4 and
+        # every transitive package at a fixed version), so the gate resolves nothing: it instantiates
+        # the manifest and fails if instantiation changed it. `--ka` needs only the CPU backend.
+        export JULIA_PROJECT="$GITHUB_WORKSPACE/apps/julia-parity-env"
+        echo "JULIA_PROJECT=$JULIA_PROJECT" >> "$GITHUB_ENV"
+        "$JULIA_PARITY_BIN" --startup-file=no -e '
+          using Pkg
+          Pkg.instantiate()
+          Pkg.precompile()
+          using KernelAbstractions
+          println("KernelAbstractions ", pkgversion(KernelAbstractions))'
+        git diff --exit-code -- apps/julia-parity-env
+      if: ${{ !cancelled() }}
+    - name: Run the batched CudaT parity harnesses
+      run: "# `CudaT`'s device ops are @[extern] FFI with no interpreter fallback, so a batched\n# result cannot be `#guard`ed at build the way every other\
+        \ numeric claim in this\n# package is \u2014 `lake build` typechecks `UncertaintyBatch` and links these executables,\n# but never runs them. A harness\
+        \ nobody runs is not a gate, so CI runs them here.\n#\n# Each links the native code and asserts parity with its scalar reference, exiting 1 on\n\
+        # mismatch (2 when no LibTorch bridge is linked). The default build links TorchLean's\n# \"unavailable\" backend, so they are linked against the\
+        \ CPU-only LibTorch SDK here: the\n# `CudaT` ops run on the host through ATen's CPU kernels (float32, no GPU). The final\n# `-R` restores the default\
+        \ configuration for the steps below.\nTORCHLEAN_LIBTORCH_CPU_HOME=\"$(scripts/libtorch-cpu-sdk.sh --path)\"\nlake build -R -K libtorch=true -K libtorch_home=\"\
+        $TORCHLEAN_LIBTORCH_CPU_HOME\" \\\n  -K torchlean_build_dir=.lake/build ssprc_batched_parity mcm_batched_parity lut_cudat_parity\nlake exe ssprc_batched_parity\n\
+        lake exe mcm_batched_parity\n# The emitted C and Julia table-fetch helpers run on the same probes; a missing `cc` or\n# Julia fails here instead\
+        \ of skipping them.\nlake exe lut_cudat_parity --julia \"$JULIA_PARITY_BIN\" --require-emitted\nlake build -R ssprc_batched_parity mcm_batched_parity\
+        \ lut_cudat_parity\n"
+      if: ${{ !cancelled() }}
+    - name: Run the Julia parity harness
+      run: |
+        # `julia_parity` emits the recorded AVS, LM-step and table tapes as Julia, runs them at
+        # Float64 and compares every output with `evalTape`: bit-identical where the cone has no
+        # `exp`/`log`/`pow`, within `--max-ulp` where it does; `--ka` adds the KernelAbstractions twin
+        # under its relative tolerance. No `--allow-missing-julia`: a missing julia fails here.
+        lake exe julia_parity --ka --julia "$JULIA_PARITY_BIN"
+      if: ${{ !cancelled() }}
+  contracts:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: 82ddf9b0ab7b7078a3ae38bb61a90cf0f03f5120
+      REVISION_SEED: 91bbe31ca815e0c9539b46f2c5f7de7fd87e909c
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Install pinned toolchain and YAML reader
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+        curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+        echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+        "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+    - name: Check 47 contracts, 48 dependencies and all held-out repairs
+      run: |
+        set -euo pipefail
+        lean --version
+        lake build +PropertyKindCalculus.FrameQuaternion
+        export LEAN_PATH="$PWD/.lake/build/lib/lean"
+        export PATH="$(lean --print-prefix)/bin:$PATH"
+        bash qualification/naif/replay.sh | tee qualification/naif/out.log
+    - name: Replay revisions and classify every edit independently
+      run: |
+        set -euo pipefail
+        export PATH="$(lean --print-prefix)/bin:$PATH"
+        export LEAN_PATH="$PWD/.lake/build/lib/lean"
+        cd qualification/naif
+        bash supplement.sh | tee -a out.log
+        bash diagnose.sh | tee -a out.log
+    - uses: actions/upload-artifact@v4
+      with:
+        name: naif-48
+        path: |
+          qualification/naif/out.log
+          qualification/naif/out/
+          !qualification/naif/out/*.olean
+          !qualification/naif/out/bad.ndjson
+
+          !qualification/naif/out/**/bad.ndjson
+          !qualification/naif/out/verify/
+  real:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: 82ddf9b0ab7b7078a3ae38bb61a90cf0f03f5120
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Install pinned toolchain and YAML reader
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+        echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+        curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+        echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+        tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+        "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+    - name: Build the real quaternion law and check the 48th contract
+      run: |
+        set -euo pipefail
+        lean --version
+        lake exe cache get Mathlib.Analysis.Real.Sqrt Mathlib.Tactic.FinCases Mathlib.Tactic.LinearCombination Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith
+        lake build +PropertyKindCalculus.QuaternionReal
+        (cd qualification/naif && python3 case48.py ../..)
+        lake env lean -o qualification/naif/out/RealCase.olean qualification/naif/out/RealCase.lean
+        export PATH="$(lean --print-prefix)/bin:$PATH"
+        export LEAN_PATH="$PWD/qualification/naif/out:$(lake env printenv LEAN_PATH)"
+        cd qualification/naif/out
+        echo Stage.rule29 > roots.txt
+        leanexport RealCase -- Stage.rule29 > proof.ndjson
+        python3 ../check_export.py roots.txt
+    - uses: actions/upload-artifact@v4
+      with:
+        name: naif-real
+        path: |
+          qualification/naif/out/RealCase.lean
+          qualification/naif/out/proof.ndjson
+          qualification/naif/out/roots.txt
