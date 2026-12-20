@@ -1,0 +1,73 @@
+name: Check NAIF reader assumptions
+on:
+  push:
+    branches: [verify/decoder-9f439821]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 48
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - name: Pin proposed source and dependencies
+        run: |
+          set -euo pipefail
+          cp -r .github/qualification "$RUNNER_TEMP/qualification"
+          git checkout --detach 9f4398214c7d18b9fd70565298026e403d652a13
+          test "$(git rev-parse HEAD^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git rev-parse HEAD^{tree})" = 471dd468e53ea1e9db58f89dfdb0e80371e26233
+          git diff --check HEAD^ HEAD
+          git diff HEAD^ HEAD > "$RUNNER_TEMP/qualification/proposal.patch"
+          git rev-parse HEAD HEAD^ HEAD^{tree}
+          python3 -m venv "$RUNNER_TEMP/numeric"
+          "$RUNNER_TEMP/numeric/bin/pip" install -q numpy==2.3.5 spiceypy==8.4.0 PyYAML==6.0.3
+          echo "$RUNNER_TEMP/numeric/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the independent change and indexed Core tests
+        run: |
+          set -euo pipefail
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+          lake build PropertyKindCalculus +PropertyKindCalculus.Tests.Core
+          git diff --exit-code
+      - name: Verify all six PR trees and the combined tree
+        run: |
+          set -euo pipefail
+          git checkout --detach e357962fa29648ac0dd1b6776805586a9da84d5c
+          python3 "$RUNNER_TEMP/qualification/join.py" --online
+          git apply --index "$RUNNER_TEMP/qualification/proposal.patch"
+          git diff --cached --check
+          git write-tree
+          test "$(git write-tree)" = 3ee6c95da1355d62bb5f7d8594528530d2a212e6
+      - name: Build the integration with the robust selector
+        run: |
+          lake build PropertyKindCalculus +PropertyKindCalculus.Tests.Core Uncertainty +PropertyKindCalculus.Tests.Uncertainty.RobustConformance
+      - name: Search all 48 rules, exercise holdouts, replay and independently check proofs
+        run: |
+          set -euo pipefail
+          export LEAN_PATH="$PWD/.lake/build/lib/lean"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          bash "$RUNNER_TEMP/qualification/run.sh" | tee "$RUNNER_TEMP/qualification/replay.log"
+      - name: Retain the data and export
+        uses: actions/upload-artifact@v4
+        with:
+          name: naif-replay
+          path: |
+            results/*.txt
+            results/*.csv
+            results/*.json
+            results/*.lean
+            ${{ runner.temp }}/qualification/proof.ndjson
+            ${{ runner.temp }}/qualification/roots.txt
+            ${{ runner.temp }}/qualification/replay.log
