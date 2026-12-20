@@ -1,0 +1,72 @@
+name: Robust conformance
+on:
+  push:
+    branches: [verify/robust-conformance-60bb8044]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - name: Pin the source and the two predecessor commits and main
+        run: |
+          set -euo pipefail
+          cp -r .github/qualification "$RUNNER_TEMP/qualification"
+          git checkout --detach 60bb80446f74cfb1c1f02a4d5a676da750da01b7
+          test "$(git rev-parse HEAD^)" = 6f103a09be1f9d15acee14be4a27b048db9d49fe
+          test "$(git rev-parse HEAD^^)" = 830fb0a8d62de5882c08e50bd25fff73c5cda554
+          test "$(git rev-parse HEAD^^^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git rev-parse HEAD^{tree})" = 76a9a5d321b1a4437810fbba0d5de4c31fa5b46d
+          git diff --check HEAD^^ HEAD
+          git diff --stat HEAD^^ HEAD
+          git rev-parse HEAD HEAD^^ HEAD^{tree}
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Build core, indexed Core tests, Uncertainty and the new probes
+        run: |
+          set -euo pipefail
+          lake build PropertyKindCalculus +PropertyKindCalculus.Tests.Core Uncertainty +PropertyKindCalculus.Tests.Uncertainty.RobustConformance
+          git diff --exit-code
+      - name: Compare with all subsets, exact grid certificates and CSPICE
+        run: |
+          set -euo pipefail
+          export LEAN_PATH="$PWD/.lake/build/lib/lean"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          python3 -m venv "$RUNNER_TEMP/numeric"
+          source "$RUNNER_TEMP/numeric/bin/activate"
+          pip install -q numpy==2.3.5 spiceypy==8.4.0
+          cd "$RUNNER_TEMP/qualification"
+          lean -DautoImplicit=false -DwarningAsError=true --run EvidenceUse.lean
+          bash qualify.sh
+      - name: Merge pinned PR 150 locally and verify the combined tree
+        run: |
+          set -euo pipefail
+          git -c user.name=Replay -c user.email=local@localhost merge --no-commit --no-ff ea8c639a755b6cec9b3ad3b8e76b1b601ec973d9
+          test "$(git write-tree)" = 5085d5c9c4eaeb85cb866a3c5de89e6d2b79149f
+          git diff --cached --stat
+          lake build PropertyKindCalculus +PropertyKindCalculus.Tests.Core Uncertainty +PropertyKindCalculus.Tests.Uncertainty.RobustConformance
+      - name: Prove the generated plan suffices under PR 150 and replay the kernels
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/qualification"
+          lake env lean -R "$q" -DautoImplicit=false -DwarningAsError=true -o "$q/Bridge.olean" "$q/Bridge.lean"
+          export LEAN_PATH="$PWD/.lake/build/lib/lean"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          cd "$q"
+          bash verify.sh
