@@ -1,0 +1,57 @@
+name: Frame transpose round trips
+on:
+  push:
+    branches: [verify/roundtrip-7c312b43]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Pin the source and its main parent
+        run: |
+          set -euo pipefail
+          git checkout --detach 7c312b432dd60b2bca6c5ccf327e386e0d127a81
+          test "$(git rev-parse HEAD^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git diff --name-only HEAD^ HEAD)" = dimension/PropertyKindCalculus/FrameReal.lean
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git rev-parse HEAD HEAD^ HEAD^{tree}
+      - name: Install pinned toolchain and check documentation
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lean --run tools/Tools/DocPins.lean
+      - name: Build core, dimension, tests and requirement matrix
+        run: |
+          set -euo pipefail
+          lake exe cache get Mathlib.Algebra.BigOperators.Fin Mathlib.Algebra.BigOperators.Finprod Mathlib.Algebra.BigOperators.Group.Finset.Basic Mathlib.Algebra.BigOperators.Ring.Finset Mathlib.Algebra.Field.Rat Mathlib.Algebra.Field.TransferInstance Mathlib.Algebra.Order.Field.Basic Mathlib.Algebra.Order.Ring.InjSurj Mathlib.Algebra.Order.Ring.Rat Mathlib.Algebra.Order.Round Mathlib.Analysis.InnerProductSpace.LinearPMap Mathlib.Analysis.Real.Sqrt Mathlib.Analysis.SpecialFunctions.Log.Basic Mathlib.Analysis.SpecialFunctions.Pow.NNReal Mathlib.Analysis.SpecialFunctions.Pow.Real Mathlib.Analysis.SpecialFunctions.Sqrt Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse Mathlib.Basic.Real.Basic Mathlib.Data.Fintype.Card Mathlib.Order.Interval.Set.Basic Mathlib.Tactic.FieldSimp Mathlib.Tactic.FinCases Mathlib.Tactic.Linarith Mathlib.Tactic.LinearCombination Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
+          lake build +PropertyKindCalculus.FrameReal
+          lake build PropertyKindCalculus Dimension DimensionExamples +PropertyKindCalculus.Tests.Dimension +PropertyKindCalculus.Requirements.DimensionAnnotations
+      - name: Check exports and axioms
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/Check.lean" <<'EOF'
+          import PropertyKindCalculus.FrameReal
+          open PropertyKindCalculus
+          #print axioms mulVec_basis
+          #print axioms isOrthonormal_iff_basis_roundtrip
+          #print axioms isOrthonormal_iff_roundtrip
+          #print axioms toFrameVector_roundtrip
+          EOF
+          lake env lean "$RUNNER_TEMP/Check.lean" | tee "$RUNNER_TEMP/audit"
+          ! grep -E 'sorryAx|ofReduceBool' "$RUNNER_TEMP/audit"
+          git diff --exit-code
