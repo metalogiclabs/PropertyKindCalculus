@@ -1,0 +1,539 @@
+name: PKC Stage 1 full fork and independent checks
+on:
+  push:
+    branches: [verify/naif-stage1-face48]
+permissions:
+  contents: read
+jobs:
+  blueprint:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # The next step cleans instead, so the `.lake` directories survive between runs.
+          clean: false
+
+      - name: Clean the checkout, keeping the Lean build directories
+        env:
+          # A push is a run that publishes: it builds from scratch, never from the `.lake` a
+          # pull request's run left behind.
+          CLEAN_LEAN_CACHE: ${{ github.event_name == 'push' || inputs.clean_lean_cache }}
+        run: scripts/ci-lean-cache.sh
+
+      - name: Install Elan (Lean toolchain manager)
+        env:
+          # Pinned release of the elan installer. `elan-init.sh` on `master` would fetch
+          # whatever release is current that day, so instead the release tarball itself is
+          # downloaded and its `elan-init` run — the same thing the script does, minus the
+          # moving target. Bump deliberately, like lean-toolchain and the lake manifests.
+          ELAN_VERSION: v4.2.4
+        run: |
+          # The tag pins a URL, not bytes: the tarball's sha256 (per Linux arch) is pinned too,
+          # so a replaced release asset fails here instead of being executed. elan publishes
+          # no checksum files, so these were computed from the release assets at pin time.
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            x86_64)  ELAN_SHA256=42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63 ;;
+            aarch64) ELAN_SHA256=05febd124d84ebf994b2e7479922a5650b1e950c17ae3bd1ddd776b65bb72bf9 ;;
+            *) echo "no pinned elan checksum for arch $ARCH" >&2; exit 1 ;;
+          esac
+          ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-${ARCH}-unknown-linux-gnu.tar.gz"
+          ELAN_TMP="$(mktemp -d)"
+          echo "Elan installer: $ELAN_URL"
+          curl -sSfL "$ELAN_URL" -o "$ELAN_TMP/elan.tar.gz"
+          echo "$ELAN_SHA256  $ELAN_TMP/elan.tar.gz" | sha256sum -c -
+          tar xzf "$ELAN_TMP/elan.tar.gz" -C "$ELAN_TMP"
+          "$ELAN_TMP/elan-init" -y --default-toolchain none
+          rm -rf "$ELAN_TMP"
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+
+      - name: Install Lean toolchain
+        run: |
+          # Root and blueprint/ pin the same toolchain, so installing the root one
+          # is sufficient for both Lake packages. tools/Tools/DocPins.lean gates
+          # that equality, and every version claim written in prose, against
+          # lean-toolchain — so no literal version is spelled here.
+          # No `|| true`: a failed install must fail here, not later inside `lake build`.
+          # An already-installed toolchain is not a failure — elan exits 0 for it.
+          if [ -f lean-toolchain ]; then
+            TOOLCHAIN="$(cat lean-toolchain)"
+            echo "Lean toolchain: $TOOLCHAIN"
+            elan toolchain install "$TOOLCHAIN"
+          fi
+          elan show
+
+      # -------------------------------------------------------
+      # Phase 0: Cheapest signal after the toolchain — the prose agrees with the pin.
+      # -------------------------------------------------------
+      - name: Check version and blueprint-status claims
+        # Runs before Lake fetches a dependency, so a doc that names the wrong toolchain, or a
+        # chapter table that has drifted from the chapter sources, fails in seconds rather than
+        # after the Mathlib-backed build. tools/Tools/DocPins.lean imports only `Lean`, so the
+        # toolchain alone runs it (`lean --run`; `lake exe doc-pins` is the same program) and its
+        # theorems are checked on every run. The header lists the eight checks and what is gated
+        # hard, what is reported, and why some claims may differ.
+        run: lean --run tools/Tools/DocPins.lean
+
+      # The peer-review ledgers (reviews/README.md): `prov-review check`, then `verify` on the pull request's
+      # commits or the push's, read at the pull request's head, not at the merge commit GitHub generates.
+      - name: Check out the commit under review, with its history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          path: .review-head
+
+      - name: Check the review ledgers and who signed them
+        env:
+          REVIEW_RANGE: ${{ github.event_name == 'pull_request' && format('origin/{0}..HEAD', github.base_ref) || github.event_name == 'push' && format('{0}..HEAD', github.event.before) || '' }}
+        run: |
+          scripts/review-ci.sh .review-head "$REVIEW_RANGE"
+          rm -rf .review-head
+
+      - name: Set up Python tooling via pixi
+        env:
+          # Pinned pixi release (`pixi.sh/install.sh` would install the latest binary). The
+          # release tarball is fetched directly and checked against the sha256 that release
+          # publishes in its `sha256.sum`, then unpacked where the installer would put it.
+          PIXI_VERSION: v0.83.0
+          CLEAN_PIXI_CACHE: ${{ inputs.clean_pixi_cache }}
+        run: |
+          # The blueprint's one Python step (the WeasyPrint PDF render) runs on a
+          # pinned Python + WeasyPrint managed by pixi
+          # (blueprint/pyproject.toml + pixi.lock), so the host's system python3 is
+          # irrelevant. Install pixi if the runner lacks it, put it on PATH for the
+          # later steps, and materialize the locked environment up front.
+          if ! command -v pixi >/dev/null 2>&1 && [ ! -x "$HOME/.pixi/bin/pixi" ]; then
+            ARCH="$(uname -m)"
+            case "$ARCH" in
+              x86_64)  PIXI_SHA256=064f371e692aaa3400ac581c89da2843c91437f20c2d9155395a5d0037f33551 ;;
+              aarch64) PIXI_SHA256=d08403d8f048626ec93ba7b7c56e3b747a5f3a95c4e6e0c815ceb264f5f0b9ce ;;
+              *) echo "no pinned pixi checksum for arch $ARCH" >&2; exit 1 ;;
+            esac
+            PIXI_URL="https://github.com/prefix-dev/pixi/releases/download/${PIXI_VERSION}/pixi-${ARCH}-unknown-linux-musl.tar.gz"
+            PIXI_TMP="$(mktemp -d)"
+            echo "pixi: $PIXI_URL"
+            curl -sSfL "$PIXI_URL" -o "$PIXI_TMP/pixi.tar.gz"
+            echo "$PIXI_SHA256  $PIXI_TMP/pixi.tar.gz" | sha256sum -c -
+            mkdir -p "$HOME/.pixi/bin"
+            tar xzf "$PIXI_TMP/pixi.tar.gz" -C "$HOME/.pixi/bin"
+            rm -rf "$PIXI_TMP"
+          fi
+          echo "$HOME/.pixi/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.pixi/bin:$PATH"
+          # One package cache per runner, beside the checkout so it survives the checkout's cleaning:
+          # runners of one account otherwise share ~/.cache/rattler. README.md says how to empty it.
+          export PIXI_CACHE_DIR="$RUNNER_WORKSPACE/.pixi-cache"
+          if [ "$CLEAN_PIXI_CACHE" = true ]; then rm -rf "$PIXI_CACHE_DIR"; fi
+          echo "PIXI_CACHE_DIR=$PIXI_CACHE_DIR" >> "$GITHUB_ENV"
+          pixi --version
+          # pixi asks the desktop keyring (D-Bus secret service) for credentials before its first
+          # download; on this runner that call never returns. No session bus for the job's pixi.
+          echo "session bus before: ${DBUS_SESSION_BUS_ADDRESS:-unset}, XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-unset}"
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/no-keyring-in-ci
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+          # Bounded and verbose: an install that stalls fails here with its last action logged.
+          timeout 15m pixi install -vv --manifest-path blueprint/pyproject.toml
+
+      # -------------------------------------------------------
+      # Phase 1a: Build the Lean spine (Mathlib-free core + examples)
+      # -------------------------------------------------------
+      - name: Build core library and examples
+        run: |
+          # The core spine is Mathlib-free, so this is the fastest signal that the
+          # spine is sound — run first so a core break fails the job before the
+          # heavier Mathlib-backed build below.
+          lake build
+          lake build Examples
+
+      - name: Build the linked-equations package
+        working-directory: linked-equations
+        run: lake build
+
+      - name: Set up Node.js for linked-equations render tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install pinned jsdom for linked-equations render tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/linked-equations-render-test" \
+            --no-save --package-lock=false jsdom@26.1.0
+          echo "NODE_PATH=$RUNNER_TEMP/linked-equations-render-test/node_modules" >> "$GITHUB_ENV"
+
+      - name: Test linked-equations rendered links
+        working-directory: linked-equations
+        run: lake exe linked-equations-render-test
+
+      # -------------------------------------------------------
+      # Phase 1b: Build every library and executable the package declares.
+      # -------------------------------------------------------
+      - name: The print pass renders the fixture site as committed
+        # tools/fixtures/blueprint-print: a small multi-page site exercising the
+        # table-of-contents ordering, every pruning rule, nested drops, valueless
+        # attributes and the character references; expected.html is what the Python
+        # pass wrote for it (byte-identical), expected.stderr its nesting report. A
+        # change to tools/Tools/BlueprintPrint.lean that moves either fails here,
+        # with no WeasyPrint involved.
+        run: |
+          # the binary, not `lake exe`: Lake's own stderr must not reach the comparison
+          lake build blueprint-print
+          .lake/build/bin/blueprint-print tools/fixtures/blueprint-print/site /tmp/print-fixture.html 2>/tmp/print-fixture.stderr
+          cmp /tmp/print-fixture.html tools/fixtures/blueprint-print/expected.html
+          cmp /tmp/print-fixture.stderr tools/fixtures/blueprint-print/expected.stderr
+
+      - name: Build every declared target
+        run: |
+          # `scripts/build-all-libs-examples.sh` derives its target list from the
+          # `lean_lib «Name»` / `lean_exe «name»` declarations in lakefile.lean, so a newly
+          # added library is swept into CI without editing this workflow. Calling the script
+          # rather than naming targets here is the whole point: the scope of "the whole package
+          # still compiles" is defined in exactly one place, and CI and any local check agree by
+          # construction.
+          #
+          # Any target list written out here is a second copy of lakefile.lean, and a second
+          # copy drifts. Three libraries are reachable by no other route in this job —
+          # `ForPhysLib` (83 modules, 556 theorems), `UncertaintyExamples` (which carries the
+          # Stage-4 `WaterCloudModel` science capstone) and `DimensionExamples`; the others
+          # would also arrive transitively, since the blueprint's chapters import `Iso80000`,
+          # `CrossRefs`, `Requirements`, `DocGenMath` and `Index`, and `build-api-docs.sh`
+          # builds `IndexPage`. A library CI never compiles is validated by nobody — the
+          # argument that puts the `Tests` suite under regression is the same one.
+          #
+          # What the sweep now covers: the sixteen verifiable requirements (seven of them
+          # discharged in the PhysLib/Mathlib-backed layers — R1/R5/R7/R13/R17-ℝ in
+          # `Dimension`, R14/R15/R18 in `Uncertainty`/`UncertaintyRigor`), the `Tests` suite
+          # that pins each requirement theorem's axiom profile and drives a concrete
+          # inhabitation witness through it, the ISO/IEC 80000 catalogues, the ForPhysLib
+          # campaign, and every worked example.
+          #
+          # These layers need Mathlib oleans: fetch them from the Mathlib cache rather than
+          # recompiling Mathlib from source. (PhysLib and TorchLean are compiled from their
+          # pinned sources.)
+          lake exe cache get
+          bash scripts/build-all-libs-examples.sh
+
+      # The `Review` library and its probes: `review/` is a Lake package of its own, the one that requires
+      # prov.lean, built on the root's dependency checkouts (as blueprint/ is, below).
+      - name: Build the review library and its probes
+        run: |
+          scripts/gen-package-overrides.sh --target review --exclude PropertyKindCalculus
+          lake -d review build
+
+      # Where every module and every item of the four categories (kinds, attributes, substances,
+      # modes) stands against the review ledgers, in the run's summary; it reads the build above.
+      - name: Report the peer-review status
+        run: scripts/review.sh pkc-review status --items >> "$GITHUB_STEP_SUMMARY"
+
+      # -------------------------------------------------------
+      # Phase 1c: Install Julia, which the table-fetch and Julia parity harnesses run
+      # -------------------------------------------------------
+      - name: Install Julia (pinned release, checksum verified)
+        run: |
+          # Same discipline as the elan step: a pinned release tarball whose sha256 is fixed here,
+          # so a replaced asset fails instead of running. Only the x86_64 Linux build is pinned.
+          JULIA_VERSION="1.10.12"
+          JULIA_SHA256="b0c50dfe349d76ffc8580d24e0c0be623988a6d91ed57ad8b73c0137fd27bc0d"
+          ARCH="$(uname -m)"
+          [ "$ARCH" = "x86_64" ] || { echo "no pinned julia checksum for arch $ARCH" >&2; exit 1; }
+          JULIA_DIR="$HOME/.julia-${JULIA_VERSION}"
+          if [ ! -x "$JULIA_DIR/bin/julia" ]; then
+            TMP="$(mktemp -d)"
+            curl -sSfL "https://julialang-s3.julialang.org/bin/linux/x64/${JULIA_VERSION%.*}/julia-${JULIA_VERSION}-linux-x86_64.tar.gz" \
+              -o "$TMP/julia.tar.gz"
+            echo "$JULIA_SHA256  $TMP/julia.tar.gz" | sha256sum -c -
+            mkdir -p "$JULIA_DIR"
+            tar xzf "$TMP/julia.tar.gz" -C "$JULIA_DIR" --strip-components=1
+            rm -rf "$TMP"
+          fi
+          echo "$JULIA_DIR/bin" >> "$GITHUB_PATH"
+          # Named explicitly for the later steps: `julia_parity` prefers `$JULIA` over PATH, so a
+          # runner that sets it must not steer the gate off the pinned install.
+          echo "JULIA_PARITY_BIN=$JULIA_DIR/bin/julia" >> "$GITHUB_ENV"
+          "$JULIA_DIR/bin/julia" --version
+
+      # -------------------------------------------------------
+      # Phase 1d: Run the Stage-4 batched-propagator parity harnesses
+      # -------------------------------------------------------
+      - name: Run the batched CudaT parity harnesses
+        run: |
+          # `CudaT`'s device ops are @[extern] FFI with no interpreter fallback, so a batched
+          # result cannot be `#guard`ed at build the way every other numeric claim in this
+          # package is — `lake build` typechecks `UncertaintyBatch` and links these executables,
+          # but never runs them. A harness nobody runs is not a gate, so CI runs them here.
+          #
+          # Each links the native code and asserts parity with its scalar reference, exiting 1 on
+          # mismatch (2 when no LibTorch bridge is linked). The default build links TorchLean's
+          # "unavailable" backend, so they are linked against the CPU-only LibTorch SDK here: the
+          # `CudaT` ops run on the host through ATen's CPU kernels (float32, no GPU). The final
+          # `-R` restores the default configuration for the steps below.
+          TORCHLEAN_LIBTORCH_CPU_HOME="$(scripts/libtorch-cpu-sdk.sh --path)"
+          lake build -R -K libtorch=true -K libtorch_home="$TORCHLEAN_LIBTORCH_CPU_HOME" \
+            -K torchlean_build_dir=.lake/build ssprc_batched_parity mcm_batched_parity lut_cudat_parity
+          lake exe ssprc_batched_parity
+          lake exe mcm_batched_parity
+          # The emitted C and Julia table-fetch helpers run on the same probes; a missing `cc` or
+          # Julia fails here instead of skipping them.
+          lake exe lut_cudat_parity --julia "$JULIA_PARITY_BIN" --require-emitted
+          lake build -R ssprc_batched_parity mcm_batched_parity lut_cudat_parity
+
+      # -------------------------------------------------------
+      # Phase 1e: Run the Julia emitter's parity harness
+      # -------------------------------------------------------
+      - name: Instantiate the parity twin's Julia project (committed manifest)
+        run: |
+          # `apps/julia-parity-env` commits Project.toml + Manifest.toml (KernelAbstractions 0.10.4 and
+          # every transitive package at a fixed version), so the gate resolves nothing: it instantiates
+          # the manifest and fails if instantiation changed it. `--ka` needs only the CPU backend.
+          export JULIA_PROJECT="$GITHUB_WORKSPACE/apps/julia-parity-env"
+          echo "JULIA_PROJECT=$JULIA_PROJECT" >> "$GITHUB_ENV"
+          "$JULIA_PARITY_BIN" --startup-file=no -e '
+            using Pkg
+            Pkg.instantiate()
+            Pkg.precompile()
+            using KernelAbstractions
+            println("KernelAbstractions ", pkgversion(KernelAbstractions))'
+          git diff --exit-code -- apps/julia-parity-env
+
+      - name: Run the Julia parity harness
+        run: |
+          # `julia_parity` emits the recorded AVS, LM-step and table tapes as Julia, runs them at
+          # Float64 and compares every output with `evalTape`: bit-identical where the cone has no
+          # `exp`/`log`/`pow`, within `--max-ulp` where it does; `--ka` adds the KernelAbstractions twin
+          # under its relative tolerance. No `--allow-missing-julia`: a missing julia fails here.
+          lake exe julia_parity --ka --julia "$JULIA_PARITY_BIN"
+
+      # -------------------------------------------------------
+      # Phase 2: Build + render the Verso design blueprint
+      # (a separate Lake package under blueprint/ that pulls in Verso)
+      # -------------------------------------------------------
+      # Prevent cached chapters from hiding drift in copied HCP anchors.
+      # The ladder's SBVR chain (HCP/sbvr/physlib-contributor.yaml) must check clean and
+      # HCP/sbvr/rendered/*.md must be its rendering at the pinned SBVR.lean; a changed definition with a
+      # stale rendering fails here. The checker is tools/Tools/HcpCheck.lean (Lean, core-only; `lean --run`
+      # and `lake exe hcp-check` are the same program); `scripts/hcp-check-sbvr.sh` builds it with
+      # SBVR.lean in process (tools/sbvr/, a Lake package of its own pinning SBVR.lean, fetched with
+      # the runner's ambient credentials) and runs it — `hcp-check --sbvr` with the library's own
+      # functions answering instead of a sbvr-check subprocess.
+      - name: Check HCP blueprint excerpts and the ladder in SBVR
+        run: scripts/hcp-check-sbvr.sh
+      # HCP/sbvr/foundation.yaml must be engineering-foundation-architecture's Foundation vocabulary
+      # at the pinned commit (scripts/foundation-vocabulary.sh --update takes a newer one).
+      - name: Foundation vocabulary is the pinned copy
+        run: scripts/foundation-vocabulary.sh
+      # The ladder's assurance case (HCP/assurance/): engineering-foundation-architecture's HCP gate (`hcp-gate`,
+      # Lean) at the same pinned commit, built in .lake/efa, regenerates the chain's PROV record in process and
+      # compares it byte for byte, validates it as PROV, checks the FACE case cites it, valuates the case with
+      # face.lean's semantics and compares its own record; a changed chain, Foundation copy or catalogue with a
+      # stale record fails here (scripts/hcp-assurance.sh --fix). The gate's pins (SBVR.lean, face.lean) are
+      # private: Lake fetches them with OPEN_MBEE_READ_TOKEN (contents: read on both) only when the ref built
+      # is the default branch (its pushes, and manual runs on it) — a pull request or a manual run on any
+      # other branch builds code its author controls, so it never sees the secret and runs the gate with
+      # the runner's ambient credentials.
+      - name: The ladder's assurance case holds, with its provenance
+        run: scripts/hcp-assurance.sh
+        env:
+          OPEN_MBEE_READ_TOKEN: ''
+
+      # The chain adopts its quantity terms from a catalogue harvested from the Lean kinds; a hand
+      # edit or a new kind without a regenerated catalogue fails here.
+      - name: Check the SBVR kind catalogue is the harvest
+        run: SBVR_KINDS_CHECK=1 lake env lean scripts/emit-sbvr-kinds.lean
+
+      - name: Reuse the root package's dependency checkouts in blueprint/
+        # blueprint/ is a separate Lake package, so without this Lake materializes the
+        # WHOLE transitive git closure a second time under blueprint/.lake/packages —
+        # its own Mathlib, Batteries, Physlib, TorchLean, doc-gen4… all re-fetched and
+        # rebuilt, even though Phase 1 above has just built the identical revisions in
+        # the root. The generator emits path overrides for every dependency the two
+        # packages pin at the SAME rev (it reports, and refuses to wire up, any that
+        # disagree); Lake reads blueprint/.lake/package-overrides.json automatically
+        # during resolution, so the `lake build` below needs no extra flag.
+        #
+        # Must run AFTER Phase 1 — it points at the root's .lake/packages, which only
+        # exist once the root has been resolved.
+        run: scripts/gen-package-overrides.sh --target blueprint --exclude PropertyKindCalculus
+
+      - name: Build and render the design blueprint
+        run: |
+          cd blueprint
+          # `lake build` (not `lake update`) so the pinned, committed
+          # blueprint/lake-manifest.json governs the Verso revisions — transitive
+          # deps tracked on `main` cannot drift and break a reproducible render.
+          # Missing packages are still fetched at their pinned revs on a fresh runner
+          # — now only the verso stack, the rest being redirected by the step above.
+          lake build
+          # Render into a CLEAN output dir. `blueprint-gen` never prunes superseded,
+          # content-hashed `searchIndex_N.<hash>.js` search shards, so on a persistent
+          # self-hosted runner a reused `_out/blueprint` accumulates several stale shard
+          # sets that stage-docs.sh would then copy into the published site. Wiping it
+          # first guarantees a single, current shard set.
+          rm -rf _out/blueprint
+          # The committed figures must be what their generator writes (the same
+          # `make-figures.sh --check` the local render, ci-pages.sh, runs first);
+          # `lake exe blueprint-figures` builds at the repository root, whose
+          # dependencies the root `lake build` above materialized.
+          scripts/make-figures.sh --check
+          # `--with-html-single` also emits a self-contained one-page build
+          # (html-single/) alongside the multi-page site (html-multi/).
+          lake exe blueprint-gen --output _out/blueprint --with-html-single
+          # Spell out index.html in multi-page directory links so the site is
+          # also navigable over file:// (a no-op when served over HTTP). A Lean
+          # program on the core toolchain (tools/Tools/FileLinks.lean).
+          lean --run ../tools/Tools/FileLinks.lean _out/blueprint/html-multi
+
+      # The unused-declaration audit (TOOLS.md §7, AGENTS.md): reachability over the built package
+      # from the theorems, the instances, the `#api_surface` registry, the published items, the
+      # consumers and the blueprint. It reads build output only (about 10 s), so it runs here,
+      # after the blueprint build whose reference index it counts as a consumer. It fails on a
+      # finding that is not in tools/unused-audit.baseline and on a baseline line that is stale.
+      - name: No new declaration that nothing reaches
+        env:
+          BASE_REF: main
+        # A pull request's baseline is also compared with the target's at the merged commit (the
+        # merge commit's first parent, not a later tip): a line the target lacks fails the gate.
+        run: |
+          set -euo pipefail
+          base=()
+          if [ -n "$BASE_REF" ]; then
+            base_sha=$(git cat-file -p HEAD | sed -n '/^parent /{s///p;q}')
+            git fetch --no-tags --depth=1 origin "$base_sha"
+            if git cat-file -e FETCH_HEAD:tools/unused-audit.baseline; then
+              git show FETCH_HEAD:tools/unused-audit.baseline > "$RUNNER_TEMP/unused-audit.base"
+              base=(--base-baseline "$RUNNER_TEMP/unused-audit.base")
+            else
+              echo "the target branch has no baseline yet: this change introduces it"
+            fi
+          fi
+          lake exe unused-audit --gate --quiet "${base[@]}"
+
+      # -------------------------------------------------------
+      # Phase 3: Render a paginated PDF of the single-page site
+      # -------------------------------------------------------
+      - name: Render blueprint PDF
+        run: |
+          cd blueprint
+          # render-pdf.sh runs WeasyPrint through the pinned pixi env (Python +
+          # WeasyPrint), the same way the local render (ci-pages.sh) does, and copies
+          # the PDF into html-single/ and html-multi/ so stage-docs.sh publishes it
+          # under docs/. The render is required (the PDF is a published artifact), so
+          # it fails the job loudly rather than silently shipping HTML only.
+          bash scripts/render-pdf.sh
+
+      # -------------------------------------------------------
+      # Phase 4: Publish the rendered HTML + PDF under docs/
+      # -------------------------------------------------------
+      - name: Stage blueprint HTML and PDF under docs/
+        # Same script the local render (ci-pages.sh) calls, so the published
+        # docs/ layout is defined in exactly one place. It copies html-multi/ and
+        # html-single/ verbatim, carrying the PDF that Phase 3 placed inside them.
+        run: bash blueprint/scripts/stage-docs.sh
+
+      # -------------------------------------------------------
+      # Phase 4b: Generate the doc-gen4 API site under docs/api/
+      # -------------------------------------------------------
+      - name: Build and stage doc-gen4 API documentation
+        # MUST run AFTER the stage step above: stage-docs.sh does `rm -rf docs/` before copying the
+        # blueprint in, so staging the API site first would delete it again.
+        #
+        # The script owns the scope (the Mathlib-free tier) and the docs/api/ layout, so CI and any
+        # local render agree by construction. It also fails the job if a docs target reports
+        # "0 root modules" — doc-gen4 renders `lib.rootModules`, and a library that declares only
+        # `globs` has a non-existent default root, which Lake reports as a *successful* build that
+        # generates nothing. See the NOTE in lakefile.lean.
+        #
+        # This is the first stage that *builds* doc-gen4 (~131 jobs: leansqlite, MD4Lean,
+        # UnicodeBasic, BibtexQuery, Cli, DocGen4). It is still never imported by any module.
+        run: bash scripts/build-api-docs.sh
+
+      - name: Upload blueprint as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: propertykindcalculus-blueprint
+          path: docs/
+          retention-days: 30
+
+      # -------------------------------------------------------
+      # Phase 5: Publish the site to the orphan gh-pages branch
+      # -------------------------------------------------------
+  contracts:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain and YAML reader
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Check 47 contracts, 48 dependencies and all held-out repairs
+        run: |
+          set -euo pipefail
+          lean --version
+          lake build +PropertyKindCalculus.FrameQuaternion
+          export LEAN_PATH="$PWD/.lake/build/lib/lean"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          bash qualification/naif/replay.sh | tee qualification/naif/out.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: naif-48
+          path: |
+            qualification/naif/out.log
+            qualification/naif/out/
+            !qualification/naif/out/*.olean
+            !qualification/naif/out/bad.ndjson
+  real:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: '3'
+      AUDIT_SEED: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain and YAML reader
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the real quaternion law and check the 48th contract
+        run: |
+          set -euo pipefail
+          lean --version
+          lake exe cache get Mathlib.Analysis.Real.Sqrt Mathlib.Tactic.FinCases Mathlib.Tactic.LinearCombination Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith
+          lake build +PropertyKindCalculus.QuaternionReal
+          (cd qualification/naif && python3 case48.py ../..)
+          lake env lean -o qualification/naif/out/RealCase.olean qualification/naif/out/RealCase.lean
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          export LEAN_PATH="$PWD/qualification/naif/out:$(lake env printenv LEAN_PATH)"
+          cd qualification/naif/out
+          echo Stage.rule29 > roots.txt
+          leanexport RealCase -- Stage.rule29 > proof.ndjson
+          python3 ../check_export.py roots.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: naif-real
+          path: |
+            qualification/naif/out/RealCase.lean
+            qualification/naif/out/proof.ndjson
+            qualification/naif/out/roots.txt
