@@ -1,0 +1,13 @@
+PropertyKindCalculus.Conformance.search_iff
+PropertyKindCalculus.Conformance.minimum
+PropertyKindCalculus.Conformance.none_iff
+PropertyKindCalculus.Conformance.plan_some
+PropertyKindCalculus.Conformance.plan_none
+PropertyKindCalculus.Tests.Conformance.covered
+PropertyKindCalculus.Tests.Conformance.chosen
+PropertyKindCalculus.Tests.Conformance.sufficient
+PropertyKindCalculus.Tests.Conformance.two
+Joint.full
+Joint.one
+Joint.two
+Joint.integrated
