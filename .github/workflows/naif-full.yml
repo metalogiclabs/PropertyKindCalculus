@@ -2,7 +2,7 @@ name: NAIF 48 | all PKC fork gates
 'on':
   push:
     branches:
-    - verify/naif48-root-audit
+    - verify/naif48-modules
 permissions:
   contents: read
 env:
@@ -467,7 +467,10 @@ jobs:
       run: |
         set -euo pipefail
         lean --version
-        lake build NaifQualification +PropertyKindCalculus.FrameQuaternion
+        lake build NaifQualification +PropertyKindCalculus.FrameQuaternion 2>&1 | tee "$RUNNER_TEMP/naif-build.log"
+        if grep -F 'warning: qualification/naif/' "$RUNNER_TEMP/naif-build.log"; then
+          exit 1
+        fi
         for module in Selective Revision; do
           test -s ".lake/build/lib/lean/naif/$module.olean"
           test -s ".lake/build/lib/lean/naif/$module.ilean"

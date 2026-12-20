@@ -1,4 +1,8 @@
-import Std
+module
+
+public import Std
+
+@[expose] public section
 
 /- A key denotes a relation (including sort membership) on a fixed carrier.
    A logical change to the query itself must also invalidate its previous certificate. -/
