@@ -15,7 +15,6 @@ noncomputable section
 open Packed Stage
 namespace Verified
 set_option maxRecDepth 32768
-set_option exponentiation.threshold 2048
 set_option maxHeartbeats 2000000
 def weight (s : List Nat) := s.foldl (fun n i => n + 2^i) 0
 def intersect : List Nat → Nat
@@ -24,7 +23,7 @@ def intersect : List Nat → Nat
 theorem covers (xs : List Nat) (j : Nat) :
     (intersect xs).testBit j = true ↔ j < 1440 ∧ ∀ x ∈ xs, Nat.testBit x j = true := by
   induction xs with
-  | nil => simp [intersect, Nat.testBit_two_pow_sub_one]
+  | nil => rw [intersect, Nat.testBit_two_pow_sub_one]; simp
   | cons x xs ih =>
     simp only [intersect, Nat.testBit_and, Bool.and_eq_true_iff, ih, List.forall_mem_cons]
     exact ⟨fun ⟨p,q,r⟩ => ⟨q,p,r⟩, fun ⟨p,q,r⟩ => ⟨q,p,r⟩⟩
