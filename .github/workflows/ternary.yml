@@ -1,0 +1,25 @@
+name: Exact integer frame checks
+on:
+  push:
+    branches: [verify/frame-roundtrip-e357]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Compare both native compilers and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3326c578d22f38752499b75dc00dd99da4e149ca
+          for compiler in g++ clang++; do
+            "$compiler" --version
+            "$compiler" -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all .github/frame-roundtrip.cpp -o "$RUNNER_TEMP/check"
+            "$RUNNER_TEMP/check" | tee "$compiler.log"
+          done
+          diff -u g++.log clang++.log
+          grep -Fx 'proper 24 reflected 24 rejected 19635 two_basis_false_accepts 24 omitted_transpose_disagreements 172' g++.log
