@@ -1,0 +1,22 @@
+{
+  "injective": {
+    "minimum": 2,
+    "ties": 576,
+    "suite": [
+      [
+        8,
+        1
+      ],
+      [
+        4,
+        5
+      ]
+    ]
+  },
+  "readers": 24,
+  "injectiveCount": 24,
+  "pairs": 576,
+  "signedComparisons": 2304,
+  "error": 4.440892098500626e-16,
+  "toolkit": "CSPICE_N0067"
+}

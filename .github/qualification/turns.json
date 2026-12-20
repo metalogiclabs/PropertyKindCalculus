@@ -1,0 +1,40 @@
+{
+  "injective": {
+    "minimum": 2,
+    "ties": 48,
+    "suite": [
+      [
+        4,
+        0
+      ],
+      [
+        1,
+        2
+      ]
+    ]
+  },
+  "readers": 36,
+  "injectiveCount": 8,
+  "productOnly": {
+    "minimum": 3,
+    "ties": 416,
+    "suite": [
+      [
+        1,
+        2
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        1,
+        4
+      ]
+    ]
+  },
+  "pairs": 64,
+  "signedComparisons": 256,
+  "error": 4.440892098500626e-16,
+  "toolkit": "CSPICE_N0067"
+}

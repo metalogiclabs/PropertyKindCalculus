@@ -1,0 +1,74 @@
+48 distinct rules with active instances, source file hashes verified: 7
+Rules reading convertsVectors ['one-matrix-from-tk-frame-to-relative-frame']
+Admitted relations: 64 of 4096
+Shortest available paths: {'statesEulerAngle': None, 'statesMatrix': ['statesMatrix'], 'statesQuaternion': ['statesQuaternion', 'representsMatrix']}
+Omit M all 48 pass, conversion indices (3, 1, 1) Z of X changes from -1 to +1
+Omit Q all 48 pass, conversion indices (1, 3, 1) Z of X changes from -1 to +1
+Omit A all 48 pass, conversion indices (1, 1, 3) Z of X changes from -1 to +1
+Subsets by size, surviving assignments: [64, 16, 16, 16, 4, 4, 4, 1]
+Rule-specific negative controls rejected 48
+All three proposed clauses reparsed. Checked all 64 original models and 640 mixed cases.
+CSPICE_N0067 30 matrix comparisons, max error 2.220446049250313e-16
+Z of +X with the same three occurrences in opposite orders -1.0 1.0
+{'injective': {'minimum': 2, 'ties': 48, 'suite': ((4, 0), (1, 2))}, 'readers': 36, 'injectiveCount': 8, 'productOnly': {'minimum': 3, 'ties': 416, 'suite': ((1, 2), (4, 0), (1, 4))}, 'pairs': 64, 'signedComparisons': 256, 'error': 4.440892098500626e-16, 'toolkit': 'CSPICE_N0067'}
+paired isolated 46 remaining ['spice-quaternion-is-not-engineering-quaternion', 'quaternion-of-rotation-has-unit-length']
+paired Counter({'alternative': 29, 'unique in this scope': 7, 'fixed by scope': 1})
+DAG nodes 7833
+thin isolated 45 remaining ['spice-quaternion-is-not-engineering-quaternion', 'quaternion-product-represents-matrix-product', 'quaternion-of-rotation-represents-its-matrix']
+thin Counter({'alternative': 29, 'unique in this scope': 7, 'fixed by scope': 1})
+DAG nodes 1072
+FACE copies 8/8 match and 8/8 stale detected. Control reorder passed. R20 citations: 26
+multi-removal 48 subsets 720 conflicts 179 seed 3470bb14de31b377f11f0eaf
+{'injective': {'minimum': 2, 'ties': 576, 'suite': ((8, 1), (4, 5))}, 'readers': 24, 'injectiveCount': 24, 'pairs': 576, 'signedComparisons': 2304, 'error': 4.440892098500626e-16, 'toolkit': 'CSPICE_N0067'}
+05811539887e752d14d8f7f9c2dd0ce28b05d113fccc3b0f14904916a14f38a5  results/coverage.json
+6744cc6e311ed79e052b5ed872b6ac4233bf3445e6cb7862834eb762b4e8e5a2  results/cube.json
+db5d429787aa1d8085785c6d6ff1030e8d2635c94d0582a8e8363025edca66f7  results/masks.json
+3536a23f68dfcda63ef7334cf40b1f97d56f488b58f762fda2291f62570037ec  results/negative.json
+8657cac3ef581b08974a08541918cab4b340593eeb21416eee5463c86aceebed  results/paired.json
+020259f6acef9f3d2aa79024fdf87fa6863d1fcd41ef935309d937a4b894e901  results/repairs.json
+f7f01dc987144097b1f2b85fca2e2d53b417048c61ff288aa3a29580ccb8373f  results/thin.json
+aba85e19363afefa65c8039a49867cb89742b9976963df42a32162cb28cb2cfa  results/turns.json
+5e2af134266f1410b3ff1129214b80f834c3a0b2f34c5934917bea803f54fdf6  results/ledger.csv
+1000a9f8278d1754af550f32406f36f1489db937e90e3c4922d266aed5c1b761  results/models.csv
+81039d42771c117ec599c204f2677636081387598048b36f8cd756e5df940c8e  results/readers.csv
+07c069baada38d3aca61cce34f2caa120a3bf25d19ef3420e1107d68bb7823cc  results/proposed.txt
+'RuleAudit.certified' depends on axioms: [propext, Classical.choice, Quot.sound]
+#151/152 8 readers, 72 probes, minimum 2, margin 499 ticks, suite [(1, 0, 2), (4, 0, 0)]
+#151/152 36 readers, 72 probes, minimum 3, margin 499 ticks, suite [(1, 1, 1), (1, 0, 2), (4, 0, 0)]
+replaying PropertyKindCalculus.Tests.Core.QuaternionAgreement
+replaying PropertyKindCalculus.Tests.Core.QuaternionAgreement
+replaying PropertyKindCalculus.Tests.Core.TKConversion
+replaying PropertyKindCalculus.Tests.Core.TKConversion
+replaying PropertyKindCalculus.Tests.Core.FrameAgreement
+replaying PropertyKindCalculus.Tests.Core.FrameAgreement
+replaying PropertyKindCalculus.FrameQuaternion
+replaying PropertyKindCalculus.FrameQuaternion
+replaying PropertyKindCalculus.Conformance
+replaying PropertyKindCalculus.Conformance
+replaying PropertyKindCalculus.Uncertainty.RobustConformance
+replaying PropertyKindCalculus.Uncertainty.RobustConformance
+replaying Basis
+replaying Basis
+replaying Paired
+replaying Paired
+replaying Thin
+replaying Thin
+replaying Certificate
+replaying Certificate
+replaying Bridge
+replaying Bridge
+axiom propext {a b : Prop} : Iff a b → Eq a b
+
+axiom Quot.sound.{u} {α : Sort u} {r : α → α → Prop} {a b : α} : r a b → Eq (Quot.mk r a) (Quot.mk r b)
+
+axiom Classical.choice.{u} {α : Sort u} : Nonempty α → α
+
+Checked 12609 declarations with no errors
+ 
+roots checked 31
+Mutated PropertyKindCalculus.Conformance.plan_none 101 
+thread 'main' (785) panicked at src/tc.rs:955:71:
+assertion failed: self.def_eq(u, v)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+PASS. Independent replay accepted the export and refused the damaged proof.

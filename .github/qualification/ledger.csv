@@ -1,0 +1,49 @@
+rule,source,FACE node,R20 role,Lean citation,isolated in,alternative relations under intact rules,no alternative in these scopes
+coordinate-rotation-has-one-axis,"Rotations Required Reading, Notation",,,,paired thin,(coordinate-system-rotation)(isAbout)(coordinate-axis),
+coordinate-rotation-has-one-angle,"Rotations Required Reading, Notation",,,,paired thin,(coordinate-system-rotation)(isBy)(rotation-angle),
+coordinate-rotation-is-not-vector-rotation,"Rotations Required Reading, A word of warning",,,,paired thin,,is:vector-rotation
+counterclockwise-is-positive,"Rotations Required Reading, Notation",,,,paired thin,,hasPositiveMeasure
+angle-has-one-unit,"Rotations Required Reading, Notation; Frames Required Reading, Defining a TK Frame Using Euler Angles",,,,paired thin,isMeasuredIn,
+coordinate-rotation-angle-in-radians,"Rotations Required Reading, Notation",REQUIREMENT-003,,,paired thin,(coordinate-system-rotation)(isBy)(rotation-angle) isMeasuredIn,
+rotation-matrix-is-orthogonal,"Rotations Required Reading, Definition of rotation and orthogonal matrix",REQUIREMENT-001,specifies,RotationMatrix.orthogonal,paired thin,,is:orthogonal-matrix
+rotation-matrix-has-determinant-one,"Rotations Required Reading, Validating a rotation matrix",,specifies,RotationMatrix.det_one,paired thin,,hasDeterminantOne
+rotation-matrix-is-right-handed,"Rotations Required Reading, Validating a rotation matrix",,proves,RotationMatrix.right_handed,paired thin,hasColumnsThatForm,
+transpose-of-rotation-matrix,"Rotations Required Reading, Inverses of rotation matrices",,specifies,RotationMatrix.transpose,paired thin,isTransposeOf,is:rotation-matrix
+product-of-rotation-matrices,"Rotations Required Reading, Composition of rotations",REQUIREMENT-002,specifies,RotationMatrix.comp,paired thin,isMatrixProductOf,is:rotation-matrix
+two-rotations-have-one-composition,"Rotations Required Reading, Composition of rotations",,proves,RotationMatrix.unique_composition,paired thin,isCompositionOf,
+rotation-matrix-represents-a-rotation,"Rotations Required Reading, Definition of rotation and orthogonal matrix",,specifies,RotationMatrix.act,paired thin,(rotation-matrix)(represents)(rotation),
+euler-angle-has-one-axis,"eul2m_c, Detailed_Output",REQUIREMENT-004,,,paired thin,eulerAngleIsAbout,
+spice-quaternion-is-of-spice-style,"m2q_c, Particulars, Quaternion Styles",,specifies,SpiceQuaternion,paired thin,isOfStyle,
+engineering-quaternion-is-of-engineering-style,"m2q_c, Particulars, Quaternion Styles",,specifies,EngineeringQuaternion,paired thin,isOfStyle,
+one-style-per-quaternion,"m2q_c, Particulars, Quaternion Styles",,specifies,SpiceQuaternion EngineeringQuaternion,paired thin,isOfStyle,
+spice-quaternion-is-not-engineering-quaternion,"m2q_c, Particulars, Quaternion Styles",,specifies,SpiceQuaternion EngineeringQuaternion,,,is:engineering-quaternion
+quaternion-has-one-scalar-part,"m2q_c, Particulars, SPICE Quaternion Multiplication Formula",,specifies,SpiceQuaternion.scalar EngineeringQuaternion.scalar,paired thin,(scalar-part)(isPartOf)(quaternion),
+quaternion-has-one-vector-part,"m2q_c, Particulars, SPICE Quaternion Multiplication Formula",,specifies,SpiceQuaternion EngineeringQuaternion,paired thin,(vector-part)(isPartOf)(quaternion),
+unit-quaternion-has-unit-length,"m2q_c, Particulars",,specifies,SpiceQuaternion.normSq EngineeringQuaternion.normSq,paired thin,hasUnitLength,
+representing-spice-quaternion-has-unit-length,"m2q_c, Particulars, Associating SPICE Quaternions with Rotation Matrices",,proves,SpiceQuaternion.Represents.unit,paired thin,hasUnitLength representsMatrix,
+unit-spice-quaternion-represents-one-matrix,"q2m_c, Particulars",REQUIREMENT-005,proves,SpiceQuaternion.unique_matrix,paired thin,hasUnitLength representsMatrix,
+negative-represents-the-same-matrix,"m2q_c, Particulars, Relationship between SPICE and Engineering Quaternions",,proves,SpiceQuaternion.Represents.neg EngineeringQuaternion.neg_same_matrix,paired thin,isNegativeOf representsMatrix,
+engineering-quaternion-has-one-equivalent,"m2q_c, Particulars, Relationship between SPICE and Engineering Quaternions",,specifies,EngineeringQuaternion.toSpice,paired thin,(engineering-quaternion)(isEquivalentTo)(spice-quaternion),
+equivalent-quaternions-represent-the-same-matrix,"m2q_c, Particulars, Relationship between SPICE and Engineering Quaternions",,proves,EngineeringQuaternion.represents_toMatrix,paired thin,(engineering-quaternion)(isEquivalentTo)(spice-quaternion) representsMatrix,
+quaternion-product-represents-matrix-product,"qxq_c, Particulars",REQUIREMENT-006,proves,SpiceQuaternion.Represents.mul,paired,isMatrixProductOf isQuaternionProductOf representsMatrix,
+quaternion-has-one-conjugate,"Rotations Required Reading, Definitions",,specifies,SpiceQuaternion.conj EngineeringQuaternion.conj,paired thin,isConjugateOf,
+rotation-has-two-quaternions,"Rotations Required Reading, q2m_c and m2q_c are approximate inverses of each other; Rotations Required Reading, Quaternions",,proves,SpiceQuaternion.rotation_has_two_quaternions,paired thin,representsRotation,
+quaternion-of-rotation-has-unit-length,"Rotations Required Reading, Quaternions",,proves,SpiceQuaternion.RepresentsRotation.unit,thin,hasUnitLength representsRotation,
+unit-quaternion-represents-one-rotation,"Rotations Required Reading, Definitions",,proves,SpiceQuaternion.unique_rotation,paired thin,hasUnitLength representsRotation,
+quaternion-of-rotation-represents-its-matrix,"Rotations Required Reading, Formation of a rotation matrix from a quaternion",,proves,SpiceQuaternion.RepresentsRotation.matrix,paired,(rotation-matrix)(represents)(rotation) representsMatrix representsRotation,
+quaternion-product-represents-composition,"Rotations Required Reading, Definitions",,proves,SpiceQuaternion.RepresentsRotation.mul,paired thin,isCompositionOf isQuaternionProductOf representsRotation,
+frame-has-one-name,"Frames Required Reading, Specifying a New Frame",,,,paired thin,hasFrameName,
+frame-has-one-id-code,"Frames Required Reading, Specifying a New Frame",,,,paired thin,hasFrameIdCode,
+frame-has-one-class,"Frames Required Reading, Specifying a New Frame",,,,paired thin,hasFrameClass,
+frame-has-one-center,"Frames Required Reading, Specifying a New Frame",,,,paired thin,(frame-origin)(isPartOf)(reference-frame),
+inertial-frame-is-not-fixed-offset-frame,"Frames Required Reading, Frame Classes",,,,paired thin,,is:fixed-offset-frame
+fixed-offset-frame-has-one-relative-frame,"Frames Required Reading, TK Frames",,,,paired thin,(fixed-offset-frame)(isOffsetFrom)(relative-frame),
+fixed-offset-frame-has-one-definition,"Frames Required Reading, TK Frames",,,,paired thin,hasFrameDefinition,
+one-matrix-from-tk-frame-to-relative-frame,"Frames Required Reading, TK Frames",,,,paired thin,(fixed-offset-frame)(isOffsetFrom)(relative-frame) convertsVectors,
+definition-states-one-of-three-forms,"Frames Required Reading, TK Frames",REQUIREMENT-007,,,paired thin,statesEulerAngle statesMatrix statesQuaternion,
+matrix-form-excludes-quaternion-form,"Frames Required Reading, TK Frames",,,,paired thin,statesMatrix statesQuaternion,
+matrix-form-excludes-angle-form,"Frames Required Reading, TK Frames",,,,paired thin,statesEulerAngle statesMatrix,
+quaternion-form-excludes-angle-form,"Frames Required Reading, TK Frames",,,,paired thin,statesEulerAngle statesQuaternion,
+angle-form-states-three-angles,"Frames Required Reading, Defining a TK Frame Using Euler Angles",,,,paired thin,statesEulerAngle,
+stated-quaternion-has-unit-length,"Frames Required Reading, Defining a TK Frame Using a SPICE-style Quaternion",REQUIREMENT-008,,,paired thin,hasUnitLength statesQuaternion,
+icrf-realizes-icrs,"Frames Required Reading, ICRF vs J2000",,,,paired thin,,(reference-frame)(isARealizationOf)(reference-system)
