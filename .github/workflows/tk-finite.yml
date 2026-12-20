@@ -1,0 +1,48 @@
+name: TK finite interpretation
+on:
+  push:
+    branches: [verify/tk-finite-58e7c51d]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      LEAN_NUM_THREADS: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Verify the source under test
+        run: |
+          set -euo pipefail
+          cp -r .github/qualification "$RUNNER_TEMP/qualification"
+          git checkout --detach 58e7c51d7d6201b010d0d70e448331324f0b68ca
+          test "$(git rev-parse HEAD^)" = e357962fa29648ac0dd1b6776805586a9da84d5c
+          test "$(git rev-parse HEAD^{tree})" = 60540cea3ed5f60d1f67600aeb449e55c8697584
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git rev-parse HEAD HEAD^ HEAD^{tree}
+      - name: Install pinned toolchain 
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/elan.tar.gz"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+      - name: Check the hand-transcribed finite interpretation in the kernel
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/qualification"
+          export PATH="$(lean --print-prefix)/bin:$PATH"
+          python3 "$q/focused.py"
+          export LEAN_PATH="$PWD/.replay:$q"
+          cd "$q"
+          lean -j2 -DautoImplicit=false -DwarningAsError=true -o Finite.olean Finite.lean
+          leanchecker -v Finite
+          leanchecker-paranoid -v Finite
