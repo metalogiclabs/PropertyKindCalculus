@@ -146,7 +146,7 @@ theorem twice (x : Input) : opp (opp x) = x := by
   apply Subtype.ext
   let q := x.val
   change EngineeringQuaternion.mk (- -q.scalar) (- -q.vector1) (- -q.vector2) (- -q.vector3) = q
-  simp only [neg_neg] <;> rfl
+  simp only [neg_neg]
 
 -- Store a sign only on the fibres split by this particular receiver.
 -- The equality test on answers is classical, not an executable interface.
@@ -202,10 +202,10 @@ theorem budget {D : Type*} {r : Input → D} (h : Exact r action)
     · refine ⟨fun x _ => selective b x, ?_⟩
       intro x y
       rw [← selective_exact b h x y]
-      exact ⟨fun e => Prod.ext (congrArg Prod.fst e)
-                         (congrFun (congrArg Prod.snd e) ⟨0,hn⟩),
-             fun e => Prod.ext (congrArg Prod.fst e)
-                         (funext fun _ => congrArg Prod.snd e)⟩
+      simp only [Prod.mk.injEq]
+      constructor
+      · exact fun e => ⟨e.1, congrFun e.2 ⟨0,hn⟩⟩
+      · exact fun e => ⟨e.1, funext fun _ => e.2⟩
 
 end
 #print axioms selective_exact
