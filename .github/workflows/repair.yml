@@ -1,0 +1,78 @@
+name: MathGraph repair against PKC and CSPICE
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+    paths: ['.github/repair/**', '.github/workflows/repair.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: metalogiclabs/mathgraph
+          ref: 478c47964b79f1987f19859d35628e10749f3d6e
+          path: mg
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned toolchain
+        run: |
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Build unmodified PKC dependencies and receiver theory
+        run: |
+          set -eo pipefail
+          git fetch --depth 1 origin 654b76beeccf4d2b7542de9dc1f0251853e8eb03
+          git show FETCH_HEAD:dimension/PropertyKindCalculus/QuaternionReal.lean > dimension/PropertyKindCalculus/QuaternionReal.lean
+          export LEAN_PATH="$PWD"
+          for name in Scale Foundations Kind Quantity QuantityClassification QuantityVector Frame RotationMatrix FrameQuaternion; do
+            lean -o PropertyKindCalculus/$name.olean PropertyKindCalculus/$name.lean
+          done
+          cp .github/change/Change.lean .
+          lean -o Change.olean Change.lean
+      - name: Run MathGraph, native CSPICE and exact PKC probes
+        run: |
+          set -eo pipefail
+          export PYTHONPATH="$PWD/mg" LEAN_PATH="$PWD"
+          python -m pip install --only-binary=:all: spiceypy==6.0.3 numpy==1.26.4
+          python -m unittest discover -s mg/tests -p test_pkc_receiver.py -v
+          python .github/repair/qualify.py
+      - name: Get pinned Mathlib for the real layer
+        if: always()
+        run: |
+          set -eo pipefail
+          mkdir -p /tmp/math
+          cd /tmp/math
+          git init -q
+          git remote add origin https://github.com/leanprover-community/mathlib4.git
+          git fetch --depth 1 origin fc4f59e577feb1a4956671bc04ac18aaaf8cd842
+          git checkout -q FETCH_HEAD
+          lake exe cache get Mathlib/Analysis/Real/Sqrt.lean Mathlib/Tactic/{FinCases,LinearCombination,FieldSimp,Linarith}.lean
+          lake env printenv LEAN_PATH > /tmp/mathpath
+      - name: Check and replay PKC receiver theorem
+        if: always()
+        run: |
+          set -eo pipefail
+          export LEAN_PATH="$PWD:$(cat /tmp/mathpath)"
+          cp dimension/PropertyKindCalculus/QuaternionReal.lean PropertyKindCalculus/
+          lean -o PropertyKindCalculus/QuaternionReal.olean PropertyKindCalculus/QuaternionReal.lean
+          echo 'import PropertyKindCalculus.QuaternionReal' > Audit.lean
+          echo '#print axioms PropertyKindCalculus.SpiceQuaternion.determines_iff' >> Audit.lean
+          lean Audit.lean | tee /tmp/law
+          grep 'depends on axioms' /tmp/law
+          if grep -E 'sorryAx|ofReduceBool' /tmp/law; then exit 1; fi
+          leanchecker PropertyKindCalculus.QuaternionReal
+          cp .github/change/PKCReceiver.lean .
+          lean -o PKCReceiver.olean PKCReceiver.lean | tee /tmp/proofs
+          test "$(grep -c 'depends on axioms' /tmp/proofs)" -ge 8
+          if grep -Ei 'sorry|native_decide|ofReduceBool' /tmp/proofs; then exit 1; fi
+          leanchecker Change
+          leanchecker PKCReceiver
