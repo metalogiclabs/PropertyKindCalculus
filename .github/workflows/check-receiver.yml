@@ -1,0 +1,42 @@
+name: Check receiver objectives on frozen first draw
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+    paths: ['.github/receiver-proof/**', '.github/workflows/check-receiver.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52368176967
+          github-token: ${{ github.token }}
+          name: commitment
+      - name: Match the table to the sealed prediction
+        run: |
+          echo '6b3c5bb777782e14b7dd3ffc9fca5b5165c11a7ac8a1ed32aa7618ab693f2187  sealed.json' | sha256sum -c -
+          python3 - <<'PY'
+          import json
+          M,R,P,_=json.load(open('sealed.json'))
+          src=open('.github/receiver-proof/Receiver.lean').read()
+          assert len(M)==64 and 'def table : List Nat := '+str(M)+'\n' in src
+          for t,v in [('raw',R),('physical',P)]:
+              assert 'def '+t+' : Nat := '+str(v)+'\n' in src
+          PY
+      - name: Compile and replay
+        run: |
+          set -eo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          cp .github/receiver-proof/Receiver.lean .
+          lean -o Receiver.olean Receiver.lean | tee /tmp/check
+          test "$(grep -c 'axioms' /tmp/check)" = 5
+          ! grep -Ei 'sorry|native_decide|ofReduceBool' /tmp/check
+          LEAN_PATH="$PWD" leanchecker Receiver
