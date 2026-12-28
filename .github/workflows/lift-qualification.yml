@@ -2,6 +2,7 @@ name: Exact rotation lift and probe checks
 on:
   push:
     branches: [verify/quaternion-lift-naif]
+    paths: ['.github/lift/**', '.github/workflows/lift-qualification.yml']
 permissions:
   contents: read
 jobs:
