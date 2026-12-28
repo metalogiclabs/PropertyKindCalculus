@@ -1,0 +1,24 @@
+name: Verify receiver change laws
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+    paths: ['.github/change/Change.lean', '.github/workflows/general-change.yml']
+permissions:
+  contents: read
+jobs:
+  laws:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check and replay
+        run: |
+          set -eo pipefail
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          cp .github/change/Change.lean .
+          lean -DwarningAsError=true -o Change.olean Change.lean | tee /tmp/proofs
+          ! grep -Ei 'sorry|native_decide|ofReduceBool' /tmp/proofs
+          LEAN_PATH="$PWD" leanchecker Change
