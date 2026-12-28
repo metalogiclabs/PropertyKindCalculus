@@ -29,7 +29,7 @@ theorem reads_iff (r : X → D) (a : X → A) : Reads r a ↔ Supports r a := by
     intro x
     have p : ∃ y, r y = r x := ⟨x,rfl⟩
     dsimp only
-    rw [dif_pos p, h _ x p.choose_spec]
+    rw [dite_eq_left p, h _ x p.choose_spec]
 
 theorem forced_iff (r : X → D) (b : X → B) : ¬ Reads r b ↔ Lost r b := by
   classical
@@ -56,10 +56,13 @@ theorem change_from_exact {r : X → D} {a : X → A} (ha : Exact r a) (b : X �
     (¬ Reads r b ↔ Lost a b) ∧ (Exact r b ↔ Exact a b) := by
   constructor
   · rw [forced_iff]
-    unfold Lost
-    simp only [ha]
-  · unfold Exact
-    simp only [ha]
+    constructor
+    · rintro ⟨x,y,e,h⟩
+      exact ⟨x,y,(ha x y).mp e,h⟩
+    · rintro ⟨x,y,e,h⟩
+      exact ⟨x,y,(ha x y).mpr e,h⟩
+  · exact ⟨fun h x y => (ha x y).symm.trans (h x y),
+           fun h x y => (ha x y).trans (h x y)⟩
 
 theorem shared_exact (a : X → A) (b : X → B) :
     (∃ r : X → A, Exact r a ∧ Exact r b) ↔ Exact a b := by
@@ -102,7 +105,7 @@ theorem fixed_optimum (c : I → Nat) {P Q : I → Prop} {i : I}
     Best c Q i ↔ Q i ∧ c i = n := by
   obtain ⟨j,bj,rfl⟩ := new
   exact ⟨fun h => ⟨h.1,Nat.le_antisymm (h.2 j bj.1) (bj.2 i h.1)⟩,
-    fun h => ⟨h.1,fun k hk => Nat.le_trans h.2.le (bj.2 k hk)⟩⟩
+    fun h => ⟨h.1,fun k hk => Nat.le_trans (Nat.le_of_eq h.2) (bj.2 k hk)⟩⟩
 
 -- A shared minimum exists iff the joint contract can be met at the
 -- common optimum cost. No existence of joint solutions is assumed.
@@ -118,8 +121,8 @@ theorem common_best_iff (c : I → Nat) (P Q : I → Prop) {m n : Nat}
     have f := Nat.le_antisymm (bb.2 i k.1) (k.2 b bb.1)
     exact ⟨e.trans f.symm,i,⟨⟨h.1,k.1⟩,fun j hj => h.2 j hj.1⟩,e.symm⟩
   · rintro ⟨e,i,hi,ei⟩
-    exact ⟨i,⟨hi.1.1,fun j hj => Nat.le_trans ei.le (ba.2 j hj)⟩,
-      ⟨hi.1.2,fun j hj => Nat.le_trans (ei.trans e).le (bb.2 j hj)⟩⟩
+    exact ⟨i,⟨hi.1.1,fun j hj => Nat.le_trans (Nat.le_of_eq ei) (ba.2 j hj)⟩,
+      ⟨hi.1.2,fun j hj => Nat.le_trans (Nat.le_of_eq (ei.trans e)) (bb.2 j hj)⟩⟩
 
 -- For nested obligations every old optimum is also a new optimum
 -- exactly when the best costs coincide.
