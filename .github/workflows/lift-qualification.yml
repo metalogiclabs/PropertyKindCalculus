@@ -1,0 +1,55 @@
+name: Exact rotation lift and probe checks
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Build unmodified PKC dependencies and run exact probes
+        run: |
+          set -eo pipefail
+          export LEAN_PATH="$PWD"
+          for name in Scale Foundations Kind Quantity QuantityClassification QuantityVector Frame RotationMatrix FrameQuaternion; do
+            lean -o PropertyKindCalculus/$name.olean PropertyKindCalculus/$name.lean
+          done
+          lean --run .github/lift/Probe.lean | tee /tmp/tuples
+      - name: Native CSPICE versus PKC
+        run: |
+          python3 -m pip install spiceypy==6.0.3 'numpy<2' 
+          python3 .github/lift/native.py
+      - name: Get pinned Mathlib for the real layer
+        if: always()
+        run: |
+          set -eo pipefail
+          mkdir -p /tmp/math
+          cd /tmp/math
+          git init -q
+          git remote add origin https://github.com/leanprover-community/mathlib4.git
+          git fetch --depth 1 origin fc4f59e577feb1a4956671bc04ac18aaaf8cd842
+          git checkout -q FETCH_HEAD
+          lake exe cache get Mathlib/Analysis/Real/Sqrt.lean Mathlib/Tactic/{FinCases,LinearCombination,FieldSimp,Linarith}.lean
+          lake env printenv LEAN_PATH > /tmp/mathpath
+      - name: Check real roots and uniqueness with PKC
+        if: always()
+        run: |
+          set -eo pipefail
+          export LEAN_PATH="$PWD:$(cat /tmp/mathpath)"
+          cp dimension/PropertyKindCalculus/QuaternionReal.lean PropertyKindCalculus/
+          lean -o PropertyKindCalculus/QuaternionReal.olean PropertyKindCalculus/QuaternionReal.lean
+          cp .github/lift/Lift.lean .
+          lean -o Lift.olean Lift.lean | tee /tmp/proofs
+          test "$(grep -c 'depends on axioms' /tmp/proofs)" = 3
+          ! grep -Ei 'sorry|native_decide|ofReduceBool' /tmp/proofs
+          if command -v leanchecker; then leanchecker Lift; fi
