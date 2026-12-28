@@ -1,0 +1,31 @@
+name: Independent archived coordinate replay
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+    paths: ['.github/independent/**', '.github/workflows/coordinate-replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52366779153
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: draw
+      - run: |
+          cd draw
+          python3 -I -S ../.github/independent/check.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          cd draw
+          pip install --only-binary=:all: numpy==1.26.4 spiceypy==6.0.3
+          python ../.github/coordinate/score.py
