@@ -152,6 +152,20 @@ theorem same_matrix {p q : SpiceQuaternion ℝ} {m : RotationMatrix ℝ}
     change _ = mk (-p.scalar) (-p.vector1) (-p.vector2) (-p.vector3)
     simp [mul, hs, v₁, v₂, v₃]
 
+/-- A rotation and a supplementary observation determine the requested
+answer at p exactly when the observation distinguishes the opposite sign
+whenever the answer does. A constant observation means the rotation alone. -/
+theorem determines_iff {α β : Type*} {p : SpiceQuaternion ℝ} {m : RotationMatrix ℝ}
+    (hp : p.Represents m) (observe : SpiceQuaternion ℝ → α) (answer : SpiceQuaternion ℝ → β) :
+    (∀ q : SpiceQuaternion ℝ, q.Represents m → observe q = observe p → answer q = answer p) ↔
+      (observe (-p) = observe p → answer (-p) = answer p) := by
+  constructor
+  · exact fun h => h (-p) hp.neg
+  · intro h q hq e
+    rcases same_matrix hp hq with rfl | rfl
+    · rfl
+    · exact h e
+
 /-- Exactly two distinct representatives for every rotation, counted
 within the SPICE style. Matrix equality and action equality coincide by
 RotationMatrix.act_injective. -/
