@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: metalogiclabs/mathgraph
-          ref: 478c47964b79f1987f19859d35628e10749f3d6e
+          ref: 9a8b7079ee071e7d7afb277c3b7ff634c1ae0ad8
           path: mg
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -31,6 +31,7 @@ jobs:
         run: |
           set -eo pipefail
           git fetch --depth 1 origin 654b76beeccf4d2b7542de9dc1f0251853e8eb03
+          git diff --exit-code HEAD FETCH_HEAD -- PropertyKindCalculus lean-toolchain
           git show FETCH_HEAD:dimension/PropertyKindCalculus/QuaternionReal.lean > dimension/PropertyKindCalculus/QuaternionReal.lean
           export LEAN_PATH="$PWD"
           for name in Scale Foundations Kind Quantity QuantityClassification QuantityVector Frame RotationMatrix FrameQuaternion; do

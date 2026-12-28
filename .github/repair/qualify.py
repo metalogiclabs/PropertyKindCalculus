@@ -36,6 +36,7 @@ for _ in range(512):
     add("general", *v)
     add("half", 0., *v[1:])
     add("near", rng.choice([tiny,1e-16,-1e-17]), *v[1:])
+cases.extend([("collision",(v,2/3,2/3,1/3)) for v in (tiny,0.)])
 cases = [(k,tuple(a*x for x in q)) for k,q in cases for a in [1,-1]]
 
 def integers(q):
@@ -78,7 +79,7 @@ for (kind,q),row,(_,d) in zip(cases,rows,inputs):
     v = c.m2q(m)
     check("native_lift", v if np.dot(p,v)>0 else -v, out)
     stats["canonical_wrong_sign"] += int(np.dot(p,v)<0)
-    stats["lost_component"] += int(out != p)
+    stats["numeric_change"] += int(out != p)
     def leading(t):
         return next(x>0 for x in t if x)
     naive = v if leading(v)==leading(p) else -v
@@ -96,3 +97,38 @@ b = (0.,*a[1:])
 assert encode(a,tuple)==encode(b,tuple) and a!=b
 assert np.array_equal(c.q2m(np.array(a)),c.q2m(np.array(b)))
 print("PASS signed hemisphere. Exact numeric collision:", a,b)
+
+# Fix the domain and measure minima by an independent partition count.
+import struct
+from collections import defaultdict
+from mathgraph_check.repair import Repair
+
+def qualify_table(rows, name):
+    table = Repair.fit(rows)
+    oracle = defaultdict(set)
+    for m, answer in rows:
+        oracle[m].add(answer)
+        code = table.tag(m, answer)
+        assert 0 <= code < 2**table.bits
+        assert table.read(m,code) == answer
+    n = max(map(len,oracle.values()))
+    assert 2**table.bits >= n and (not table.bits or 2**(table.bits-1) < n)
+    print("FINITE", name, "inputs",len(rows),"matrices",len(oracle),
+          "max answers", n, "minimum bits",table.bits)
+    return table.bits
+
+labels = []
+for _,q in cases:
+    rec = encode(q,tuple)
+    p = (q[0],-q[1],-q[2],-q[3])
+    labels.append((rec.matrix, rec.flip, p, struct.pack(">4d", *p)))
+assert qualify_table([(m,m) for m,_,_,_ in labels],"rotation")==0
+assert qualify_table([(m,f) for m,f,_,_ in labels],"lift")==1
+assert qualify_table([(m,p) for m,_,p,_ in labels],"values")>1
+assert qualify_table([(m,b) for m,_,_,b in labels],"bytes")>1
+
+# Four distinct numerical tuples collapse in both implementations.
+four = [a,b,tuple(-v for v in a),tuple(-v for v in b)]
+assert len({encode(q).matrix for q in four})==1
+assert len({tuple(c.q2m(np.array([q[0],-q[1],-q[2],-q[3]])).flat) for q in four})==1
+assert qualify_table([(encode(q).matrix,q) for q in four],"witness")==2
