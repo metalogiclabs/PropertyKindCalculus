@@ -59,12 +59,12 @@ theorem leading_ne (x : Input) : leading x.val ≠ 0 := by
   by_cases ha : a = 0
   · by_cases hb : b = 0
     · by_cases hc : c = 0
-      · simp only [if_pos ha,if_pos hb,if_pos hc]
+      · simp only [ite_eq_left ha,ite_eq_left hb,ite_eq_left hc]
         intro hd
         simp [ha,hb,hc,hd] at e
-      · simpa only [if_pos ha,if_pos hb,if_neg hc] using hc
-    · simpa only [if_pos ha,if_neg hb] using hb
-  · simpa only [if_neg ha] using ha
+      · simpa only [ite_eq_left ha,ite_eq_left hb,ite_eq_right hc] using hc
+    · simpa only [ite_eq_left ha,ite_eq_right hb] using hb
+  · simpa only [ite_eq_right ha] using ha
 
 theorem leading_opp (x : Input) : leading (opp x).val = -leading x.val := by
   let q := x.val
@@ -142,7 +142,74 @@ theorem sharp (n : Nat) : Fits n ↔ 1 ≤ n := by
     refine ⟨tag,(supplement tag).mpr ?_⟩
     exact fun x e => bit_diff x (congrFun e ⟨0,h⟩)
 
+theorem twice (x : Input) : opp (opp x) = x := by
+  apply Subtype.ext
+  let q := x.val
+  change EngineeringQuaternion.mk (- -q.scalar) (- -q.vector1) (- -q.vector2) (- -q.vector3) = q
+  simp only [neg_neg] <;> rfl
+
+-- Store a sign only on the fibres split by this particular receiver.
+-- The equality test on answers is classical, not an executable interface.
+variable {Y : Type*}
+def selective (b : Input → Y) (x : Input) : Bool := by
+  classical
+  exact if b x = b (opp x) then false else bit x
+
+theorem selective_exact (b : Input → Y) {D : Type*} {r : Input → D}
+    (h : Exact r action) :
+    Exact (fun x => (r x, selective b x)) (fun x => (action x,b x)) := by
+  classical
+  intro x y
+  simp only [Prod.mk.injEq, h x y]
+  by_cases e : action x = action y
+  · rcases (fiber x y).mp ((action_exact x y).mpr e) with rfl | rfl
+    · simp
+    · by_cases d : b x = b (opp x)
+      · have he : selective b x = selective b (opp x) := by
+          unfold selective
+          rw [twice, ite_eq_left d, ite_eq_left d.symm]
+        exact ⟨fun _ => ⟨e,d⟩, fun _ => ⟨e,he⟩⟩
+      · have dn : b (opp x) ≠ b x := Ne.symm d
+        have he : selective b x ≠ selective b (opp x) := by
+          unfold selective
+          rw [twice, ite_eq_right d, ite_eq_right dn]
+          exact bit_diff x
+        exact ⟨fun z => False.elim (he z.2), fun z => False.elim (d z.2)⟩
+  · simp [e]
+
+theorem budget {D : Type*} {r : Input → D} (h : Exact r action)
+    (b : Input → Y) (n : Nat) :
+    (∃ tag : Input → Fin n → Bool,
+      Exact (fun x => (r x,tag x)) (fun x => (action x,b x))) ↔
+    (∀ x, b x = b (opp x)) ∨ 1 ≤ n := by
+  constructor
+  · rintro ⟨tag,ht⟩
+    cases n with
+    | zero =>
+      left
+      intro x
+      have e : tag x = tag (opp x) := funext fun i => Fin.elim0 i
+      have a := (action_exact x _).mp (same x).symm
+      exact congrArg Prod.snd ((ht x _).mp (Prod.ext ((h x _).mpr a) e))
+    | succ n => exact Or.inr (Nat.succ_pos _)
+  · rintro (inv | hn)
+    · refine ⟨fun _ _ => false, ?_⟩
+      intro x y
+      have k := (reads_iff r b).mp ((from_action h b).mpr inv)
+      exact ⟨fun e => Prod.ext ((h x y).mp (congrArg Prod.fst e))
+                               (k x y (congrArg Prod.fst e)),
+             fun e => Prod.ext ((h x y).mpr (congrArg Prod.fst e)) rfl⟩
+    · refine ⟨fun x _ => selective b x, ?_⟩
+      intro x y
+      rw [← selective_exact b h x y]
+      exact ⟨fun e => Prod.ext (congrArg Prod.fst e)
+                         (congrFun (congrArg Prod.snd e) ⟨0,hn⟩),
+             fun e => Prod.ext (congrArg Prod.fst e)
+                         (funext fun _ => congrArg Prod.snd e)⟩
+
 end
+#print axioms selective_exact
+#print axioms budget
 #print axioms from_action
 #print axioms matrix_reads_iff
 #print axioms action_exact

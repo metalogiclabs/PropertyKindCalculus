@@ -48,7 +48,7 @@ jobs:
           lean -o PropertyKindCalculus/QuaternionReal.olean PropertyKindCalculus/QuaternionReal.lean
           cp .github/change/PKCReceiver.lean .
           lean -o PKCReceiver.olean PKCReceiver.lean | tee /tmp/proofs
-          test "$(grep -c 'depends on axioms' /tmp/proofs)" -ge 8
+          test "$(grep -c 'depends on axioms' /tmp/proofs)" = 11
           if grep -Ei 'sorry|native_decide|ofReduceBool' /tmp/proofs; then exit 1; fi
           leanchecker Change
           leanchecker PKCReceiver
