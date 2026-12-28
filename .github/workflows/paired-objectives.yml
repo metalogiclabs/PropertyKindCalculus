@@ -1,0 +1,77 @@
+name: Preregistered paired receiver replication
+on:
+  push:
+    branches: [verify/quaternion-lift-naif]
+    paths: ['.github/paired/**', '.github/workflows/paired-objectives.yml']
+permissions:
+  contents: read
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          cd .github/paired
+          pip install --only-binary=:all: numpy==1.26.4 spiceypy==6.0.3
+          python draw.py
+          sha256sum key.json anon.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anonymous
+          path: |
+            .github/paired/anon.json
+            .github/paired/learn.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: truth
+          path: .github/paired/key.json
+  learn:
+    needs: draw
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: anonymous
+      - id: seal
+        run: |
+          test ! -f key.json
+          env -i PATH=/usr/bin:/bin python3 -I -S learn.py
+          sha256sum sealed.json
+          echo "hash=$(sha256sum sealed.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: commitment
+          path: sealed.json
+    outputs:
+      hash: ${{ steps.seal.outputs.hash }}
+  score:
+    needs: learn
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: commitment
+      - uses: actions/download-artifact@v4
+        with:
+          name: truth
+      - run: |
+          echo "${{ needs.learn.outputs.hash }}  sealed.json" | sha256sum -c -
+          pip install --only-binary=:all: numpy==1.26.4 spiceypy==6.0.3
+          python .github/paired/score.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: holdout
+          path: held.json
