@@ -1,0 +1,111 @@
+name: Component recovery
+on:
+  push:
+    branches: [ci/retained-coordinates-437]
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: e1c292f9c32cea24f9650e79c5ade06793d9c620
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify parent and scope
+        run: |
+          test "$(git rev-parse HEAD^)" = 5e2b7f24c8302693d30708560d06c1641e890283
+          test "$(git diff --name-only HEAD^ HEAD)" = dimension/PropertyKindCalculus/FrameReal.lean
+          git diff --check HEAD^ HEAD
+          git diff HEAD^ HEAD
+      - name: Install Lean and fetch targeted caches
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          lean --version
+          lake exe cache get $(awk '/^public import Mathlib/{print $3}' dimension/PropertyKindCalculus/{QuantityReal,FrameReal}.lean)
+      - name: Build FrameReal
+        run: lake build PropertyKindCalculus.FrameReal
+      - name: Check exported statement and axioms
+        run: |
+          cat > "$RUNNER_TEMP/Check.lean" <<'EOF'
+          import PropertyKindCalculus.FrameReal
+          open PropertyKindCalculus
+          example {R : Type} [CommRing R] {n : Nat} {f g : Frame}
+              (c : FrameChange n R f g) (j : Fin n) (s : Finset (Fin n)) :
+              (∃ d : (↥s → R) → R, ∀ x : Fin n → R, d (fun i => x i.val) = c.mulVec x j) ↔
+                ∀ i ∉ s, c.entry j i = 0 :=
+            component_recovery_iff c j s
+          #print axioms PropertyKindCalculus.component_recovery_iff
+          EOF
+          set -o pipefail
+          lake env lean "$RUNNER_TEMP/Check.lean" | tee "$RUNNER_TEMP/report"
+          grep -F 'depends on axioms: [propext, Classical.choice, Quot.sound]' "$RUNNER_TEMP/report"
+          git diff --exit-code
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: e1c292f9c32cea24f9650e79c5ade06793d9c620
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify parent and scope
+        run: |
+          test "$(git rev-parse HEAD^)" = 5e2b7f24c8302693d30708560d06c1641e890283
+          test "$(git diff --name-only HEAD^ HEAD)" = dimension/PropertyKindCalculus/FrameReal.lean
+          git diff --check HEAD^ HEAD
+          git diff HEAD^ HEAD
+      - name: Install Lean and fetch targeted caches
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          lean --version
+          lake exe cache get
+      - name: Rebuild Dimension and R20 consumers
+        run: lake build Dimension DimensionExamples PropertyKindCalculus.Tests.Dimension PropertyKindCalculus.Requirements.DimensionAnnotations
+      - name: Verify both directions through an independent consumer
+        run: |
+          cat > "$RUNNER_TEMP/Consumer.lean" <<'EOF'
+          import PropertyKindCalculus.FrameReal
+          open PropertyKindCalculus
+          variable {R : Type} [CommRing R] {n : Nat} {f g : Frame}
+            (c : FrameChange n R f g) (j : Fin n) (s : Finset (Fin n))
+          example (i : Fin n) (hi : i ∉ s) (hn : c.entry j i ≠ 0) :
+              ¬ ∃ read : (↥s → R) → R, ∀ v : Fin n → R,
+                read (fun k => v k.val) = c.mulVec v j :=
+            fun h => hn ((component_recovery_iff c j s).mp h i hi)
+          example (h : ∀ i ∉ s, c.entry j i = 0) (v w : Fin n → R)
+              (he : ∀ i ∈ s, v i = w i) : c.mulVec v j = c.mulVec w j := by
+            obtain ⟨read, good⟩ := (component_recovery_iff c j s).mpr h
+            rw [← good v, ← good w]
+            exact congrArg read (funext fun k => he k.val k.property)
+          EOF
+          lake env lean "$RUNNER_TEMP/Consumer.lean"
+  finite:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare projected input and output pairs over five rings
+        shell: python
+        run: |
+          from itertools import product
+          for q in (1, 2, 3, 4, 6):
+              vectors = list(product(range(q), repeat=3))
+              yes = no = observations = 0
+              for row in vectors:
+                  outputs = [sum(a*b for a,b in zip(row,x)) % q for x in vectors]
+                  for mask in product((False,True), repeat=3):
+                      pairs = {(tuple(v for v,k in zip(x,mask) if k), y)
+                               for x,y in zip(vectors,outputs)}
+                      observations += len(vectors)
+                      recoverable = len(pairs) == q**sum(mask)
+                      criterion = all(k or a == 0 for a,k in zip(row,mask))
+                      assert recoverable == criterion, (q,row,mask)
+                      yes += recoverable
+                      no += not recoverable
+              print(q,yes,no,observations)
