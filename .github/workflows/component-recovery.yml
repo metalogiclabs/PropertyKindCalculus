@@ -1,0 +1,47 @@
+name: Component recovery
+on:
+  push:
+    branches: [ci/component-recovery-437]
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c069cc1c6c5bff2626ac4c3b98983f1045b1b0e
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify parent and scope
+        run: |
+          test "$(git rev-parse HEAD^)" = 5e2b7f24c8302693d30708560d06c1641e890283
+          test "$(git diff --name-only HEAD^ HEAD)" = dimension/PropertyKindCalculus/FrameReal.lean
+          git diff --check HEAD^ HEAD
+          git diff HEAD^ HEAD
+      - name: Install Lean and fetch targeted caches
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          lean --version
+          lake exe cache get $(awk '/^public import Mathlib/{print $3}' dimension/PropertyKindCalculus/{QuantityReal,FrameReal}.lean)
+      - name: Build FrameReal
+        run: lake build PropertyKindCalculus.FrameReal
+      - name: Check exported statement and axioms
+        run: |
+          cat > "$RUNNER_TEMP/Check.lean" <<'EOF'
+          import PropertyKindCalculus.FrameReal
+          open PropertyKindCalculus
+          example {R : Type} [CommRing R] {n : Nat} {f g : Frame}
+              (c : FrameChange n R f g) (j : Fin n) (s : Finset (Fin n)) :
+              (∃ d : (↥s → R) → R, ∀ x : Fin n → R, d (fun i => x i.val) = c.mulVec x j) ↔
+                ∀ i ∉ s, c.entry j i = 0 :=
+            component_recovery_iff c j s
+          #print axioms PropertyKindCalculus.component_recovery_iff
+          EOF
+          set -o pipefail
+          lake env lean "$RUNNER_TEMP/Check.lean" | tee "$RUNNER_TEMP/report"
+          grep -F 'depends on axioms: [propext, Classical.choice, Quot.sound]' "$RUNNER_TEMP/report"
+          git diff --exit-code
