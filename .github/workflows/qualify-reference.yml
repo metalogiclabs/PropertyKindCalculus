@@ -1,0 +1,21 @@
+name: Check reference shift
+on:
+  push:
+    branches: [qualify/issue164-reference-shift]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the wire test and its consumers
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lake exe cache get Mathlib.Analysis.SpecialFunctions.Log.Base || true
+          lake build ForPhysLib.Electromagnetism.Current.InfiniteWire
