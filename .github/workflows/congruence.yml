@@ -1,0 +1,23 @@
+name: Reference congruence
+on:
+  push:
+    branches: [demonstrate/behavioural-congruence-164]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build pinned package
+        working-directory: demonstration
+        run: |
+          set -eo pipefail
+          curl -fsSL --retry 4 https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lean --version
+          lake build 2>&1 | tee /tmp/build.log
+          if grep -E 'sorryAx|declaration uses .sorry.' /tmp/build.log; then exit 1; fi
+          lake env leanchecker --fresh Reference
