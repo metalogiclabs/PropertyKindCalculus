@@ -26,14 +26,15 @@ jobs:
         run: lake build ForPhysLib.Electromagnetism.Current.InfiniteWire
       - name: Verify citations
         run: |
-          cat > Citations.lean <<'EOF'
-          import all ForPhysLib.Electromagnetism.Current.InfiniteWire.ReferenceShift
+          set -o pipefail
+          cp ForPhysLib/Electromagnetism/Current/InfiniteWire/ReferenceShift.lean Citations.lean
+          cat >> Citations.lean <<'EOF'
           open ForPhysLib.Electromagnetism.Current.InfiniteWire.ReferenceShift
           #print gain_halfWidth_agrees
           #print without_citation
           #print zero_only
           EOF
-          lake env lean Citations.lean > terms.txt
+          lake env lean Citations.lean | tee terms.txt
           python3 - <<'PY'
           from pathlib import Path
           proofs = Path('terms.txt').read_text().split('theorem ')[1:]
