@@ -25,7 +25,7 @@ def changes : ActionMonoid Int Reading where
     intro a b x
     change shift (a + b) x = shift a (shift b x)
     simp only [shift, Reading.mk.injEq]
-    omega
+    exact ⟨by omega, rfl, by omega⟩
 
 /-- The proposed identification is fixed independently of the verdict. -/
 def Same (x y : Reading) : Prop :=
@@ -52,7 +52,7 @@ theorem criterion (v : Reading → Prop) : Safe v ↔ AllShifts v := by
     apply behEq_obsCompatible changes v
     apply h
     simp only [Same, shift]
-    omega
+    exact ⟨rfl, by omega⟩
   · intro h
     apply greatest_invariant changes v Same stable
     intro x y hxy
