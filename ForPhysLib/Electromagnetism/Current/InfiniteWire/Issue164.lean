@@ -50,7 +50,7 @@ theorem wireLevel_tenMetres_reCentimetre :
   (wireLevel reCentimetre centimetre metre)).Mem (wireLevel reCentimetre centimetre tenMetres)
 #check_failure fun (c : Quantity reMetre.toKind ℝ) => reMetre.about c c
 
-example (g : Quantity reMetre.gainKind ℝ) : IccQ reMetre.toKind ℝ :=
+#check fun (g : Quantity reMetre.gainKind ℝ) =>
   reMetre.about (wireLevel reMetre metre metre) g
 
 end ForPhysLib.Electromagnetism.Current.InfiniteWire

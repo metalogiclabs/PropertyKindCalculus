@@ -100,7 +100,7 @@ theorem about_level_halfWidth_agrees_iff (d : Int)
     have lo := all ⟨c.magnitude - h.magnitude⟩ ⟨c.magnitude - h.magnitude - d⟩ rfl
     have hi := all ⟨c.magnitude + h.magnitude⟩ ⟨c.magnitude + h.magnitude - d⟩ rfl
     have out := all ⟨c.magnitude + h.magnitude + 1⟩ ⟨c.magnitude + h.magnitude + 1 - d⟩ rfl
-    unfold oldTest at lo hi out
+    simp only [oldTest] at lo hi out
     omega
   · intro hd x x' hx
     unfold oldTest
