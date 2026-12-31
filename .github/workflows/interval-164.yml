@@ -1,0 +1,63 @@
+name: Level interval qualification
+on:
+  push:
+    branches: [qualify/level-interval-164-20270101]
+permissions:
+  contents: read
+jobs:
+  intervals:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [main, linter]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+      - name: Build core tests and infinite wire on the pinned base
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          if [[ "${{ matrix.variant }}" == linter ]]; then
+            git init -q ../linter
+            git -C ../linter fetch -q --depth=30 https://github.com/nasa-jpl/PropertyKindCalculus.git f14deefe21be9bc6b29640cf85bef1a3f9046870
+            git -C ../linter diff 9a11308c4d549710dea3139b9cc1025002d9a1b4 f14deefe21be9bc6b29640cf85bef1a3f9046870 | git apply --index
+            git diff --cached --stat
+          fi
+          lean --version | grep '4.37.1'
+          pin="$(python3 -c "import json; print(next(p['rev'] for p in json.load(open('lake-manifest.json'))['packages'] if p['name']=='floatlib'))")"
+          mkdir -p .lake/packages/floatlib
+          git -C .lake/packages/floatlib init
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib.git
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          git -C .lake/packages/floatlib cat-file -e "$pin^{tree}"
+          lean --run tools/Tools/DocPins.lean
+
+          lake exe cache get >../cache.log 2>&1 || { tail -25 ../cache.log; exit 1; }
+          lake build PropertyKindCalculus.Tests.Core ForPhysLib.Electromagnetism.Current.InfiniteWire >../build.log 2>&1 || { grep -A15 -E '^error|✖' ../build.log | tail -120; tail -10 ../build.log; exit 1; }
+          tail -5 ../build.log
+          git diff --exit-code -- '*.lean'
+          cat > IntervalAudit.lean <<'LEAN'
+          module
+          import PropertyKindCalculus.Tests.Core.AboutLevel
+          import ForPhysLib.Electromagnetism.Current.InfiniteWire.ReferenceShift
+          import all PropertyKindCalculus.Bounds
+          open PropertyKindCalculus
+          theorem preserved {k : KindOfProperty} {R : Type} [Add R] [Sub R]
+              (c h : Quantity k R) (o : OrderKind k) (a : DifferenceKind k) :
+              IccQ.about c h o a =
+                IccQ.of ⟨c.magnitude - h.magnitude⟩ ⟨c.magnitude + h.magnitude⟩ o := by
+            rw [IccQ.about, IccQ.of]
+          theorem rejected (l : LevelKind) : ¬ DifferenceKind l.toKind :=
+            fun h => l.toKind_not_allowsDifference h.allowsDifference
+          #print axioms preserved
+          #print axioms rejected
+          #print axioms PropertyKindCalculus.LevelKind.about_ref_free
+          #print axioms PropertyKindCalculus.Tests.AboutLevel.gain_halfWidth_agrees
+          #print axioms ForPhysLib.Electromagnetism.Current.InfiniteWire.ReferenceShift.about_ref_free
+          LEAN
+          lake env lean IntervalAudit.lean | tee ../audit.log
+          ! grep -E 'sorryAx|native_decide' ../audit.log
