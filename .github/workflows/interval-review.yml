@@ -1,0 +1,77 @@
+name: Interval review
+on:
+  push:
+    branches: ['qualify/pkc-interval-review-*']
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 95603c3c5a57db115eda1194e678d1bf2a8cebb4
+          fetch-depth: 16
+      - run: curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+      - shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 95603c3c5a57db115eda1194e678d1bf2a8cebb4
+          lean --version | grep '4.37.1'
+          pin="$(python3 -c "import json; print(next(p['rev'] for p in json.load(open('lake-manifest.json'))['packages'] if p['name']=='floatlib'))")"
+          mkdir -p .lake/packages/floatlib
+          git -C .lake/packages/floatlib init
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib.git
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          git -C .lake/packages/floatlib cat-file -e "$pin^{tree}"
+          lean --run tools/Tools/DocPins.lean
+          
+          lake exe cache get >../cache.log 2>&1 || { tail -25 ../cache.log; exit 1; }
+          lake build PropertyKindCalculus.Tests.Core ForPhysLib.Electromagnetism.Current.InfiniteWire +PropertyKindCalculus.Tests.Core.LevelLiteralLint >../build.log 2>&1 || { grep -A80 -E '^error|✖' ../build.log | tail -240; tail -12 ../build.log; exit 1; }
+          tail -5 ../build.log
+          git diff --exit-code -- '*.lean'
+          cat > ../Audit.lean <<'LEAN'
+          import PropertyKindCalculus.Paradigm.ClockedTime
+          import PropertyKindCalculus.Tests.Core.AboutClock
+          import PropertyKindCalculus.LevelReal
+          open PropertyKindCalculus Paradigm.Clocked
+          #print axioms IccQ.same_kind_about_iff
+          #print axioms ClockedTime.about_convert_iff
+          #print axioms ClockedTime.about_convert_int
+          #print axioms LevelKind.about_ref_free_of_add
+          example {a : Frame} (c x : ClockedTime a Int) (h : Duration Int) :
+              (c.about h).Mem x ↔ (x.sub c).magnitude ≤ h.magnitude ∧ (c.sub x).magnitude ≤ h.magnitude := by
+            rw [ClockedTime.mem_about, ClockedTime.magnitude_sub, ClockedTime.magnitude_sub]
+            omega
+          example (c h : Duration Int) : (IccQ.about c h).lo.q.magnitude = c.magnitude - h.magnitude :=
+            IccQ.about_lo c h OrderKind.ofScale rfl
+          LEAN
+          lake env lean ../Audit.lean | tee ../proof.log
+          if grep -E 'sorryAx|declaration uses .sorry.' ../proof.log; then exit 1; fi
+          node <<'JS'
+          // Integer oracle independent of the role search. Closed intervals may be empty.
+          let checks=0, escapes=0
+          for(let c=-8;c<=8;c++) for(let h=-8;h<=8;h++) for(let x=-12;x<=12;x++) for(let d=-8;d<=8;d++){
+            const within=Math.abs(x-c)<=h
+            let lo=c-d-h,hi=c-d+h
+            if ((lo<=x-d && x-d<=hi)!==within) throw Error([c,h,x,d])
+            let oldLo=c-d-(h-d),oldHi=c-d+(h-d)
+            if ((oldLo<=x-d && x-d<=oldHi)!==within) escapes++
+            checks++
+          }
+          if(!escapes)throw Error("negative control failed")
+          console.log({checks,escapes})
+          
+          let pairs=0
+          for(let u=-10;u<=10;u++)for(let v=-10;v<=10;v++)for(let d=-6;d<=6;d++){
+            let same=true
+            for(let x=-11;x<=11;x++) if((Math.abs(x)<=u)!==(d-v<=x+d&&x+d<=d+v))same=false
+            if(same!==(u===v||u<0&&v<0))throw Error([u,v,d])
+            pairs++
+          }
+          console.log({pairs})
+          JS
