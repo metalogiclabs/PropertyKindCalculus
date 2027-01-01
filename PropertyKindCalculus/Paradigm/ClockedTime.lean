@@ -1,5 +1,6 @@
 module
 
+public import PropertyKindCalculus.Bounds
 public import PropertyKindCalculus.Kind
 public import PropertyKindCalculus.Quantity
 public import PropertyKindCalculus.Frame
@@ -17,7 +18,7 @@ to, as a coordinate frame is for components.
 `ClockedTime clock R` is deliberately **its own structure**, indexed by the clock, and *not* an
 `InFrame` alias: `InFrame`'s generic `add` (licensed by a `DifferenceKind`) and `toFrameScalar`
 (scalars are frame-invariant, readings are not) are exactly the operations a clock reading must
-not have. No `DifferenceKind timestamp` is exposed. The licensed operations are `sub` (reading −
+not have. `DifferenceKind timestamp` holds at interval scale, but does not distinguish points from durations. The licensed operations are `sub` (reading −
 reading = duration), `shift` (reading + duration = reading), and `convert` across clocks under an
 explicit `ClockOffset`.
 
@@ -38,8 +39,7 @@ open PropertyKindCalculus
 
 theorem timestamp_ne_duration : timestamp ≠ duration := by decide
 
-/-- Durations add (ratio scale licenses `+`). There is *no* such witness for `timestamp`: a
-reading is a point on an affine axis, and adding two points is meaningless. -/
+/-- Durations add. A timestamp also allows differences, but adding two readings has no meaning. -/
 theorem duration_difference : DifferenceKind duration := DifferenceKind.ofScale
 
 /-- A duration, at carrier `R`. -/
@@ -116,6 +116,52 @@ theorem sub_shift_nat (t : ClockedTime clock Nat) (d : Duration Nat) : (t.shift 
 theorem shift_sub_nat (t u : ClockedTime clock Nat) (h : u.value ≤ t.value) :
     u.shift (t.sub u) = t := by
   apply ext; simp; omega
+
+/-- A closed interval retains its clock, so membership cannot silently mix epochs. -/
+structure Interval (clock : Frame) (R : Type) where
+  bounds : IccQ timestamp R
+
+/-- A duration shifts both endpoints. A negative duration gives an empty interval on integers. -/
+@[expose] def about [Add R] [Neg R] (t : ClockedTime clock R) (h : Duration R) :
+    Interval clock R :=
+  ⟨IccQ.of (t.shift ⟨-h.magnitude⟩).q (t.shift h).q⟩
+
+/-- The test reading must belong to the same clock as the interval. -/
+@[expose] def Interval.Mem [LE R] (i : Interval clock R) (x : ClockedTime clock R) : Prop :=
+  i.bounds.Mem x.q
+
+theorem mem_about [Add R] [Neg R] [LE R] (t x : ClockedTime clock R) (h : Duration R) :
+    (t.about h).Mem x ↔ t.value + -h.magnitude ≤ x.value ∧ x.value ≤ t.value + h.magnitude := by
+  simp only [Interval.Mem, about, IccQ.Mem, LowerBound.le, UpperBound.ge, IccQ.of_lo,
+    IccQ.of_hi, shift, value]
+
+/-- Converting the centre and test reading preserves membership for every clock offset. -/
+theorem about_convert_int (o : ClockOffset a b Int) (t x : ClockedTime a Int) (h : Duration Int) :
+    ((convert o t).about h).Mem (convert o x) ↔ (t.about h).Mem x := by
+  rw [mem_about, mem_about, value_convert, value_convert]
+  omega
+
+/-- Over integer readings the width is recoverable from all membership decisions, except
+that every negative width describes the same empty interval. The two upper endpoints
+suffice to distinguish all other cases, even across a change of epoch. -/
+theorem about_convert_iff (o : ClockOffset a b Int) (t : ClockedTime a Int)
+    (h h' : Duration Int) :
+    (∀ x : ClockedTime a Int, (t.about h).Mem x ↔ ((convert o t).about h').Mem (convert o x)) ↔
+      h' = h ∨ (h.magnitude < 0 ∧ h'.magnitude < 0) := by
+  simp only [about_convert_int]
+  simp only [mem_about]
+  constructor
+  · intro agree
+    have left := agree (t.shift h)
+    have right := agree (t.shift h')
+    rw [value_shift] at left right
+    by_cases he : h'.magnitude = h.magnitude
+    · exact Or.inl (Quantity.ext he)
+    · right
+      omega
+  · rintro (rfl | ⟨hl, hr⟩) x
+    · exact Iff.rfl
+    · omega
 
 end ClockedTime
 

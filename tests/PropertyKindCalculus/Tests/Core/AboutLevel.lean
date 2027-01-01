@@ -39,13 +39,12 @@ x y : Quantity dBm.toKind Int
 #check fun (x y : Quantity dBm.toKind Int) => Quantity.add DifferenceKind.ofScale x y
 
 /--
-error: could not synthesize default value for parameter 'h' using tactics
+error: could not synthesize default value for parameter '_ratio' using tactics
 ---
-error: could not synthesize default value for parameter '_diff' using tactics
----
-error: Tactic `assumption` failed
+error: Tactic `rfl` failed: Expected the goal to be a binary relation
+Hint: Reflexivity tactics can only be used on goals of the form `x ~ x` or `R x x`
 c h : Quantity dBm.toKind Int
-⊢ dBm.toKind.scale.AllowsDifference
+⊢ dBm.toKind.IsRational
 -/
 #guard_msgs (error, drop info, whitespace := lax) in
 #check fun (c h : Quantity dBm.toKind Int) => IccQ.about c h
@@ -78,23 +77,21 @@ def hundredWatts : Quantity power Float := ⟨100000⟩
 
 -- Both former calls with a level half-width must fail.
 /--
-error: could not synthesize default value for parameter 'h' using tactics
+error: could not synthesize default value for parameter '_ratio' using tactics
 ---
-error: could not synthesize default value for parameter '_diff' using tactics
----
-error: Tactic `assumption` failed
-⊢ dBm.toKind.scale.AllowsDifference
+error: Tactic `rfl` failed: Expected the goal to be a binary relation
+Hint: Reflexivity tactics can only be used on goals of the form `x ~ x` or `R x x`
+⊢ dBm.toKind.IsRational
 -/
 #guard_msgs (error, drop info, whitespace := lax) in
 #check (IccQ.about (dBm.ofRoot milliwatt watt) (dBm.ofRoot milliwatt watt)).memb
   (dBm.ofRoot milliwatt hundredWatts)
 /--
-error: could not synthesize default value for parameter 'h' using tactics
+error: could not synthesize default value for parameter '_ratio' using tactics
 ---
-error: could not synthesize default value for parameter '_diff' using tactics
----
-error: Tactic `assumption` failed
-⊢ dBW.toKind.scale.AllowsDifference
+error: Tactic `rfl` failed: Expected the goal to be a binary relation
+Hint: Reflexivity tactics can only be used on goals of the form `x ~ x` or `R x x`
+⊢ dBW.toKind.IsRational
 -/
 #guard_msgs (error, drop info, whitespace := lax) in
 #check (IccQ.about (dBW.ofRoot watt watt) (dBW.ofRoot watt watt)).memb
