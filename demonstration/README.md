@@ -7,6 +7,7 @@ This standalone Lean 4.37.1 package applies the [August behavioural congruence t
 ```sh
 lake build
 lake env lean Reference.lean
+lake env lean Dependency.lean
 lake env leanchecker --fresh Reference
 ```
 
