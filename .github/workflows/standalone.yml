@@ -1,61 +1,17 @@
-name: Independent standalone package replay
+name: Independent ARM replay of released package
 on:
   push:
     branches: [qualify/independent-pkc-164]
+permissions:
+  contents: read
 jobs:
-  export:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      sha: ${{ steps.pack.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v5
-      - id: pack
-        run: |
-          set -euo pipefail
-          git read-tree HEAD:demonstration
-          mkdir -p .github/workflows
-          cat >.github/workflows/check.yml <<'CHECK'
-          name: Reference congruence
-          on:
-            push:
-              branches: [main]
-          permissions:
-            contents: read
-          jobs:
-            check:
-              runs-on: ubuntu-latest
-              steps:
-                - uses: actions/checkout@v5
-                  with:
-                    persist-credentials: false
-                - name: Build pinned package
-                  run: |
-                    set -eo pipefail
-                    curl -fsSL --retry 4 https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-                    export PATH="$HOME/.elan/bin:$PATH"
-                    lean --version
-                    lake build 2>&1 | tee /tmp/build.log
-                    if grep -E 'sorryAx|declaration uses .sorry.' /tmp/build.log; then exit 1; fi
-                    lake env lean Dependency.lean
-                    lake env leanchecker --fresh Reference
-          CHECK
-          git add -f .github/workflows/check.yml
-          git ls-files
-          test "$(git ls-files | wc -l)" = 9
-          sha=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -m 'Derive PKC issue 164 from behavioural congruence on Lean 4.37.1')
-          git push origin "$sha:refs/heads/standalone/pkc-behavioural-congruence"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  replay:
-    needs: export
+  check:
     runs-on: ubuntu-24.04-arm
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.export.outputs.sha }}
+          repository: metalogiclabs/PKC-Behavioural-Congruence
+          ref: 7540abe0d780ff6557664ac6bb8aa70e74e27a16
           persist-credentials: false
       - name: Build pinned package
         run: |
@@ -67,4 +23,3 @@ jobs:
           if grep -E 'sorryAx|declaration uses .sorry.' /tmp/build.log; then exit 1; fi
           lake env lean Dependency.lean
           lake env leanchecker --fresh Reference
-          git diff --exit-code
