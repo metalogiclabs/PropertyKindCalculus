@@ -175,21 +175,21 @@ reach for whenever the interval *is* a value with a symmetric allowance around i
 interval, an agreement interval, a mechanical tolerance written as `±`), where spelling out two
 endpoints is an opportunity to get one of them wrong.
 
-Same-kind allowances require same-kind differences. For a level and a gain use
-`LevelKind.about`. -/
+A same-kind half-width requires a true zero. Use `LevelKind.about` for a gain or
+`ClockedTime.about` for a duration. -/
 def about [Add R] [Sub R] (centre halfWidth : Quantity k R)
     (_ord : OrderKind k := by exact OrderKind.ofScale)
-    (_diff : DifferenceKind k := by exact DifferenceKind.ofScale) : IccQ k R :=
+    (_ratio : k.IsRational := by rfl) : IccQ k R :=
   ⟨⟨⟨centre.magnitude - halfWidth.magnitude⟩⟩, ⟨⟨centre.magnitude + halfWidth.magnitude⟩⟩⟩
 
 @[simp] theorem about_lo [Add R] [Sub R] (centre halfWidth : Quantity k R)
-    (ord : OrderKind k) (diff : DifferenceKind k) :
-    (IccQ.about centre halfWidth ord diff).lo.q.magnitude = centre.magnitude - halfWidth.magnitude := by
+    (ord : OrderKind k) (ratio : k.IsRational) :
+    (IccQ.about centre halfWidth ord ratio).lo.q.magnitude = centre.magnitude - halfWidth.magnitude := by
   rw [IccQ.about]
 
 @[simp] theorem about_hi [Add R] [Sub R] (centre halfWidth : Quantity k R)
-    (ord : OrderKind k) (diff : DifferenceKind k) :
-    (IccQ.about centre halfWidth ord diff).hi.q.magnitude = centre.magnitude + halfWidth.magnitude := by
+    (ord : OrderKind k) (ratio : k.IsRational) :
+    (IccQ.about centre halfWidth ord ratio).hi.q.magnitude = centre.magnitude + halfWidth.magnitude := by
   rw [IccQ.about]
 
 /-- **Membership** `x ∈ [lo, hi]`, as the conjunction of the two directional facts —

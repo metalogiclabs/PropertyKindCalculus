@@ -26,4 +26,4 @@ jobs:
           lean --run tools/Tools/DocPins.lean
           
           lake exe cache get >../cache.log 2>&1 || { tail -25 ../cache.log; exit 1; }
-          lake build PropertyKindCalculus.Tests.Core.AboutLevel ForPhysLib.Electromagnetism.Current.InfiniteWire.Issue164 >../build.log 2>&1 || { grep -A180 -E '^error|✖' ../build.log | tail -300; exit 1; }
+          lake build PropertyKindCalculus.Tests.Core.AboutClock PropertyKindCalculus.Tests.Core.AboutLevel ForPhysLib.Electromagnetism.Current.InfiniteWire.Issue164 >../build.log 2>&1 || { grep -A180 -E '^error|✖' ../build.log | tail -300; exit 1; }
