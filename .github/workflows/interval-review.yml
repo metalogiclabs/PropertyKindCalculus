@@ -1,0 +1,65 @@
+name: Interval review
+on:
+  push:
+    branches: ['qualify/pkc-interval-review-*']
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 6c49989a99afcd6cecec6c5c11b2813b18e613f8
+          fetch-depth: 16
+      - run: curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+      - shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 6c49989a99afcd6cecec6c5c11b2813b18e613f8
+          lean --version | grep '4.37.1'
+          pin="$(python3 -c "import json; print(next(p['rev'] for p in json.load(open('lake-manifest.json'))['packages'] if p['name']=='floatlib'))")"
+          mkdir -p .lake/packages/floatlib
+          git -C .lake/packages/floatlib init
+          git -C .lake/packages/floatlib remote add origin https://github.com/lean-dojo/FloatLib.git
+          git -C .lake/packages/floatlib fetch --depth=1 origin "$pin"
+          git -C .lake/packages/floatlib checkout --detach "$pin"
+          git -C .lake/packages/floatlib cat-file -e "$pin^{tree}"
+          lean --run tools/Tools/DocPins.lean
+          
+          lake exe cache get >../cache.log 2>&1 || { tail -25 ../cache.log; exit 1; }
+          lake build PropertyKindCalculus.Tests.Core ForPhysLib.Electromagnetism.Current.InfiniteWire +PropertyKindCalculus.Tests.Core.LevelLiteralLint >../build.log 2>&1 || { grep -A80 -E '^error|✖' ../build.log | tail -240; tail -12 ../build.log; exit 1; }
+          tail -5 ../build.log
+          git diff --exit-code -- '*.lean'
+          cat > ../Review.lean <<'LEAN'
+          module
+          import PropertyKindCalculus.Tests.Core.AboutLevel
+          import ForPhysLib.Electromagnetism.Current.InfiniteWire.ReferenceShift
+          open PropertyKindCalculus
+          #print axioms LevelKind.not_mem_about_of_neg
+          #print axioms LevelKind.about_ref_free
+          example {k : LevelKind} (c : Quantity k.toKind Int) :
+              (k.about c ⟨0⟩).Mem c := by
+            rw [LevelKind.mem_about]
+            change c.magnitude + -(0 : Int) ≤ c.magnitude ∧ c.magnitude ≤ c.magnitude + 0
+            omega
+          LEAN
+          lake env lean ../Review.lean | tee ../proof.log
+          if grep -E 'sorryAx|declaration uses .sorry.' ../proof.log; then exit 1; fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          for path in ['ForPhysLib/Electromagnetism/Current/InfiniteWire/Issue164.lean','tests/PropertyKindCalculus/Tests/Core/AboutLevel.lean']:
+              src=Path(path).read_text()
+              assert '#check_failure' not in src
+              a,b=src.split('#check ',1)
+              mutated=a+'#check '+b.replace('IccQ.about','IccQ.renamedAbout',1)
+              assert mutated!=src
+              Path('WrongReason.lean').write_text(mutated)
+              p=subprocess.run(['lake','env','lean','WrongReason.lean'],capture_output=True,text=True)
+              assert p.returncode and 'renamedAbout' in p.stdout and 'guard_msgs' in p.stdout,p.stdout[-1800:]
+              print('renamed identifier caught',path)
+          PY
