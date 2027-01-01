@@ -175,21 +175,21 @@ reach for whenever the interval *is* a value with a symmetric allowance around i
 interval, an agreement interval, a mechanical tolerance written as `±`), where spelling out two
 endpoints is an opportunity to get one of them wrong.
 
-Same-kind allowances require same-kind differences. For a level and a gain use
-`LevelKind.about`. -/
+A same-kind half-width requires a true zero. Use `LevelKind.about` for a gain or
+`ClockedTime.about` for a duration. -/
 def about [Add R] [Sub R] (centre halfWidth : Quantity k R)
     (_ord : OrderKind k := by exact OrderKind.ofScale)
-    (_diff : DifferenceKind k := by exact DifferenceKind.ofScale) : IccQ k R :=
+    (_ratio : k.IsRational := by rfl) : IccQ k R :=
   ⟨⟨⟨centre.magnitude - halfWidth.magnitude⟩⟩, ⟨⟨centre.magnitude + halfWidth.magnitude⟩⟩⟩
 
 @[simp] theorem about_lo [Add R] [Sub R] (centre halfWidth : Quantity k R)
-    (ord : OrderKind k) (diff : DifferenceKind k) :
-    (IccQ.about centre halfWidth ord diff).lo.q.magnitude = centre.magnitude - halfWidth.magnitude := by
+    (ord : OrderKind k) (ratio : k.IsRational) :
+    (IccQ.about centre halfWidth ord ratio).lo.q.magnitude = centre.magnitude - halfWidth.magnitude := by
   rw [IccQ.about]
 
 @[simp] theorem about_hi [Add R] [Sub R] (centre halfWidth : Quantity k R)
-    (ord : OrderKind k) (diff : DifferenceKind k) :
-    (IccQ.about centre halfWidth ord diff).hi.q.magnitude = centre.magnitude + halfWidth.magnitude := by
+    (ord : OrderKind k) (ratio : k.IsRational) :
+    (IccQ.about centre halfWidth ord ratio).hi.q.magnitude = centre.magnitude + halfWidth.magnitude := by
   rw [IccQ.about]
 
 /-- **Membership** `x ∈ [lo, hi]`, as the conjunction of the two directional facts —
@@ -234,6 +234,27 @@ def castCarrier {S : Type} (f : R → S) (I : IccQ k R) : IccQ k S :=
 
 @[simp] theorem of_hi (lo hi : Quantity k R) (ord : OrderKind k) :
     (IccQ.of lo hi ord).hi.q = hi := by rw [IccQ.of]
+
+/-- Among scales that allow differences, exactly ratio scale preserves the old
+same-kind membership test under every permitted change of origin. Interval scales
+admit arbitrary translations. A ratio scale has a fixed zero. -/
+theorem same_kind_about_iff (s : ScaleType) :
+    (s.AllowsDifference ∧ ∀ c h x d : Int, d = 0 ∨ s = .interval →
+      ((c - h ≤ x ∧ x ≤ c + h) ↔
+        (c + d - (h + d) ≤ x + d ∧ x + d ≤ c + d + (h + d)))) ↔ s = .ratio := by
+  constructor
+  · rintro ⟨hd, agree⟩
+    cases s with
+    | nominal | ordinal => exact False.elim hd
+    | interval =>
+      have bad := agree 0 1 1 (-1) (Or.inr rfl)
+      omega
+    | ratio => rfl
+  · rintro rfl
+    refine ⟨trivial, ?_⟩
+    rintro c h x d (rfl | impossible)
+    · simp
+    · cases impossible
 
 end IccQ
 

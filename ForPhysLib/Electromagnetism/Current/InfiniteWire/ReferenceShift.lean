@@ -21,6 +21,7 @@ still compare the full requirement with the zero-only statement.
 
 module
 
+public import PropertyKindCalculus.LevelReal
 public import ForPhysLib.Electromagnetism.Current.InfiniteWire.Issue164
 import all PropertyKindCalculus.Bounds
 import all PropertyKindCalculus.Level
@@ -76,17 +77,6 @@ theorem zero_only : AtShift R k k' 0 := by
   rw [endpoints c x g, endpoints c' x' g', gain_ref_free_of_shift hx hc,
     gain_ref_free_of_shift hc hx, hg]
 
-/-- The repaired constructor satisfies the all-shifts statement, including on ℝ. -/
-theorem about_ref_free [Carrier R] (add : ∀ a b : R, Carrier.add a b = a + b) (d : R)
-    (c x : Quantity k.toKind R) (g : Quantity k.gainKind R)
-    (c' x' : Quantity k'.toKind R) (g' : Quantity k'.gainKind R)
-    (hc : c'.magnitude = c.magnitude - d) (hg : g'.magnitude = g.magnitude)
-    (hx : x'.magnitude = x.magnitude - d) :
-    (k.about c g).Mem x ↔ (k'.about c' g').Mem x' := by
-  rw [LevelKind.mem_about, LevelKind.mem_about]
-  simp only [add, ← sub_eq_add_neg]
-  exact gain_halfWidth_agrees d c x g c' x' g' hc hg hx
-
 end
 
 -- The old endpoint calculation also passes the zero-shift test.
@@ -107,26 +97,6 @@ The only numbers entered are quantities of the root kind. Every level is built f
 
 private def Within [Carrier R] [Neg R] [LE R] (c : Quantity k.toKind R) (g : Quantity k.gainKind R)
     (x : Quantity k.toKind R) : Prop := (k.about c g).Mem x
-
-/-- Changing the reference within one root and chart lowers every reading by the level of
-the new reference re the old one. -/
-private theorem ofRoot_shift (root : KindOfProperty) (chart : LevelChart) (s s' : String)
-    {ref ref' p : Quantity root ℝ} (h : 0 < ref.magnitude) (h' : 0 < ref'.magnitude)
-    (hp : 0 < p.magnitude) :
-    ((⟨root, chart, s'⟩ : LevelKind).ofRoot ref' p).magnitude =
-      ((⟨root, chart, s⟩ : LevelKind).ofRoot ref p).magnitude -
-        ((⟨root, chart, s⟩ : LevelKind).ofRoot ref ref').magnitude := by
-  have key (b : ℝ) : Real.logb b (p.magnitude / ref'.magnitude) =
-      Real.logb b (p.magnitude / ref.magnitude) - Real.logb b (ref'.magnitude / ref.magnitude) := by
-    rw [Real.logb_div hp.ne' h'.ne', Real.logb_div hp.ne' h.ne', Real.logb_div h'.ne' h.ne']
-    ring
-  have keyLn : Real.log (p.magnitude / ref'.magnitude) =
-      Real.log (p.magnitude / ref.magnitude) - Real.log (ref'.magnitude / ref.magnitude) := by
-    rw [Real.log_div hp.ne' h'.ne', Real.log_div hp.ne' h.ne', Real.log_div h'.ne' h.ne']
-    ring
-  rcases chart with r | (_ | _ | _) <;>
-    simp only [LevelKind.ofRoot, LogCarrier.logAt, LogCarrier.ln, LogCarrier.log2,
-      LogCarrier.log10, LevelChart.base, key, keyLn] <;> ring
 
 /-- With no change of reference the answer still depends on the tolerance, so `zero_only`
 needs its hypothesis on the gain: the gain from `c` to itself excludes `x`. -/
@@ -159,9 +129,9 @@ private noncomputable def hundredWatts : Quantity power ℝ := ⟨100000⟩
 example (g : ℝ) :
     Within (dBm.ofRoot milliwatt watt) ⟨g⟩ (dBm.ofRoot milliwatt hundredWatts) ↔
     Within (dBW.ofRoot watt watt) ⟨g⟩ (dBW.ofRoot watt hundredWatts) :=
-  about_ref_free (fun _ _ => rfl) (dBm.ofRoot milliwatt watt).magnitude _ _ ⟨g⟩ _ _ ⟨g⟩
-    (ofRoot_shift _ _ _ _ (by simp [milliwatt]) (by simp [watt]) (by simp [watt])) rfl
-    (ofRoot_shift _ _ _ _ (by simp [milliwatt]) (by simp [watt]) (by simp [hundredWatts]))
+  LevelKind.about_ref_free_of_add (fun _ _ => rfl) (dBm.ofRoot milliwatt watt).magnitude _ _ ⟨g⟩ _ _ ⟨g⟩
+    (LevelKind.ofRoot_shift _ _ _ _ (by simp [milliwatt]) (by simp [watt]) (by simp [watt])) rfl
+    (LevelKind.ofRoot_shift _ _ _ _ (by simp [milliwatt]) (by simp [watt]) (by simp [hundredWatts]))
 
 /-! ### The wire: is the point at 10 m within `g` of the point at 1 m? Re 1 cm, and re 1 m.
 The same two radii as in the rejection probes of Issue164. -/
@@ -174,9 +144,9 @@ private noncomputable def tenMetres  : Quantity radialDistance ℝ := ⟨10⟩
 example (g : ℝ) :
     Within (reCentimetre.ofRoot centimetre metre) ⟨g⟩ (reCentimetre.ofRoot centimetre tenMetres) ↔
     Within (reMetre.ofRoot metre metre) ⟨g⟩ (reMetre.ofRoot metre tenMetres) :=
-  about_ref_free (fun _ _ => rfl) (reCentimetre.ofRoot centimetre metre).magnitude _ _ ⟨g⟩ _ _ ⟨g⟩
-    (ofRoot_shift _ _ _ _ (by simp [centimetre]) (by simp [metre]) (by simp [metre])) rfl
-    (ofRoot_shift _ _ _ _ (by simp [centimetre]) (by simp [metre]) (by simp [tenMetres]))
+  LevelKind.about_ref_free_of_add (fun _ _ => rfl) (reCentimetre.ofRoot centimetre metre).magnitude _ _ ⟨g⟩ _ _ ⟨g⟩
+    (LevelKind.ofRoot_shift _ _ _ _ (by simp [centimetre]) (by simp [metre]) (by simp [metre])) rfl
+    (LevelKind.ofRoot_shift _ _ _ _ (by simp [centimetre]) (by simp [metre]) (by simp [tenMetres]))
 
 /-! ### The citation table, checked by Lean -/
 

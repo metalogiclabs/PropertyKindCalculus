@@ -45,23 +45,21 @@ theorem wireLevel_tenMetres_reCentimetre :
 
 -- Both presentations of the former counterexample must be rejected.
 /--
-error: could not synthesize default value for parameter 'h' using tactics
+error: could not synthesize default value for parameter '_ratio' using tactics
 ---
-error: could not synthesize default value for parameter '_diff' using tactics
----
-error: Tactic `assumption` failed
-⊢ reMetre.toKind.scale.AllowsDifference
+error: Tactic `rfl` failed: Expected the goal to be a binary relation
+Hint: Reflexivity tactics can only be used on goals of the form `x ~ x` or `R x x`
+⊢ reMetre.toKind.IsRational
 -/
 #guard_msgs (error, drop info, whitespace := lax) in
 #check (IccQ.about (wireLevel reMetre metre metre)
   (wireLevel reMetre metre metre)).Mem (wireLevel reMetre metre tenMetres)
 /--
-error: could not synthesize default value for parameter 'h' using tactics
+error: could not synthesize default value for parameter '_ratio' using tactics
 ---
-error: could not synthesize default value for parameter '_diff' using tactics
----
-error: Tactic `assumption` failed
-⊢ reCentimetre.toKind.scale.AllowsDifference
+error: Tactic `rfl` failed: Expected the goal to be a binary relation
+Hint: Reflexivity tactics can only be used on goals of the form `x ~ x` or `R x x`
+⊢ reCentimetre.toKind.IsRational
 -/
 #guard_msgs (error, drop info, whitespace := lax) in
 #check (IccQ.about (wireLevel reCentimetre centimetre metre)
